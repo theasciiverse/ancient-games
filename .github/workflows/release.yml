@@ -108,8 +108,22 @@ jobs:
         run: |
           # the release may already exist, made by hand with the rulebook
           # PDF on it, so make it only if missing and add the archives
+          # What players read about this version in av and on the site: a line
+          # or two in asciiverse/news/<tag>.md, on the tag or the default branch.
+          # None there, no release: write it, push it and run this job again.
+          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            news="asciiverse/news/$TAG.md"
+            api="repos/$GITHUB_REPOSITORY/contents/${news//+/%2B}"
+            raw="Accept: application/vnd.github.raw+json"
+            gh api -H "$raw" "$api?ref=${TAG//+/%2B}" > news.md 2>/dev/null \
+              || gh api -H "$raw" "$api" > news.md 2>/dev/null || : > news.md
+            if ! grep -q '[^[:space:]]' news.md; then
+              echo "::error::No news for players yet: write $news"
+              exit 1
+            fi
+          fi
           gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 ||
             gh release create "$TAG" --repo "${{ github.repository }}" \
               --title "Ancient Games $TAG" \
-              --notes "The Royal Game of Ur, Senet, Mehen, Hnefatafl, Fox and Geese, Mancala, Morris, Mū tōrere and Kōnane, one archive per game and platform."
+              --notes-file news.md
           gh release upload "$TAG" dist/* --repo "${{ github.repository }}" --clobber
