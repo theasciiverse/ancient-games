@@ -7,6 +7,7 @@ use crate::shell::Program;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
+use ratatui::crossterm::event::KeyCode;
 use ratatui::style::{Color, Modifier};
 use std::fmt::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -72,6 +73,42 @@ pub fn draw(program: &mut impl Program) -> Buffer {
     let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("test backend");
     terminal.draw(|frame| program.draw(frame)).expect("draw");
     terminal.backend().buffer().clone()
+}
+
+/// For the games' tests: plays `program` for a while, as a demo or with
+/// keys pressed as by somebody who doesn't know them, and draws it now and
+/// then at sizes from far too small to very large. Every size the games are
+/// made for (100x30 and up) must show the way to the help.
+pub fn exercise(program: &mut impl Program, demo: bool) {
+    const SIZES: [(u16, u16); 8] = [(80, 24), (100, 30), (120, 34), (140, 45), (190, 58), (300, 90), (30, 10), (1, 1)];
+    const KEYS: [KeyCode; 8] = [
+        KeyCode::Enter,
+        KeyCode::Right,
+        KeyCode::Enter,
+        KeyCode::Down,
+        KeyCode::Left,
+        KeyCode::Enter,
+        KeyCode::Up,
+        KeyCode::Down,
+    ];
+    UNTIMED.store(true, Ordering::Relaxed);
+    let mut rng = crate::rng::Rng::new(9);
+    let start = Instant::now();
+    for i in 0..40u64 {
+        let now = start + Duration::from_millis(700 * i);
+        while program.busy() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        program.tick(now);
+        if !demo && i > 0 {
+            program.key(KEYS[(rng.next() % KEYS.len() as u64) as usize], now);
+        }
+        let (w, h) = SIZES[i as usize % SIZES.len()];
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("test backend");
+        terminal.draw(|frame| program.draw(frame)).expect("draw");
+        let shown = text(terminal.backend().buffer());
+        assert!(w < 100 || shown.contains("F1"), "no way to the help at {w}x{h}:\n{shown}");
+    }
 }
 
 /// The screen's text, one line per row, without colours.

@@ -335,9 +335,11 @@ pub fn run(program: &mut impl Program) -> io::Result<()> {
                             crate::ornament::toggle();
                             continue;
                         }
+                        crate::motion::skip();
                         program.key(key.code, Instant::now());
                     }
                     Event::Mouse(mouse) if mouse.kind == MouseEventKind::Down(MouseButton::Left) => {
+                        crate::motion::skip();
                         program.click(mouse.column, mouse.row, Instant::now());
                     }
                     _ => {}
