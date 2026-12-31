@@ -8,7 +8,7 @@ changing its rules or its computer player.
 
 ## Release history
 
-Version 0.7.0 (2026-12-31, branch `next`, not tagged): the look. Boards as
+Version 0.7.0 (2026-12-31, tag v0.7.0): the look. Boards as
 materials, pieces with body, light and shadow, thrown things that look like
 themselves, and moves that slide, lift and fade (`look.rs`, `motion.rs`;
 CLAUDE.md, "Look and motion"). Rules and computer players untouched. Boards
