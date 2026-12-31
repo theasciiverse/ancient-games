@@ -1,0 +1,38 @@
+schema_version = 1
+id = "mancala"
+kind = "game"
+title = "Mancala"
+description = "Sow the seeds, count them twice, take the harvest! Nine sowing games of Africa, Asia and Europe, from Ghana's Oware and Cairo's coffee houses to Toguz Kumalak of the Kazakh steppe."
+year = 2026
+new = true
+license = "GPL-3.0-or-later"
+repo = "theasciiverse/ancient-games"
+provenance = "The sowing games, played from West Africa to the Philippines, first described for Europe by Thomas Hyde in 1694; Asciiverse made nine of them in 2026, each after its own written source."
+topics = ["board", "mancala", "count-and-capture", "abstract", "africa", "asia", "history", "vs-computer", "hot-seat"]
+genre = "board"
+collection = "ancient-games"
+
+[developer]
+name = "Asciiverse"
+url = "https://asciiverse.sh"
+
+[exec]
+game = "mancala"
+args = []
+
+[min_terminal]
+cols = 100
+rows = 30
+
+[requires]
+utf8 = true
+color = "truecolor"
+mouse = true
+gamepad = false
+
+[media]
+cast = "asciiverse/casts/mancala.cast"
+thumbnail_at = 40.0
+
+[release]
+source = "github"

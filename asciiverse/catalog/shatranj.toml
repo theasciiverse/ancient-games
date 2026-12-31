@@ -1,0 +1,38 @@
+schema_version = 1
+id = "shatranj"
+kind = "game"
+title = "Shatranj"
+description = "Chess before the queen, as the masters of Baghdad played it: mate the shah, bare him or shut him in, and try the Indian rules where the stalemated king wins. Sacrifice your two rooks!"
+year = 2026
+new = true
+license = "GPL-3.0-or-later"
+repo = "theasciiverse/ancient-games"
+provenance = "The chess of the caliphs' court, written down by al-'Adli and as-Suli in the 9th and 10th centuries; Asciiverse plays it after H. J. R. Murray's A History of Chess (1913), with the Indian rules beside it (2026)."
+topics = ["board", "chess", "abstract", "asia", "persia", "india", "history", "vs-computer", "hot-seat"]
+genre = "board"
+collection = "ancient-games"
+
+[developer]
+name = "Asciiverse"
+url = "https://asciiverse.sh"
+
+[exec]
+game = "shatranj"
+args = []
+
+[min_terminal]
+cols = 100
+rows = 30
+
+[requires]
+utf8 = true
+color = "truecolor"
+mouse = true
+gamepad = false
+
+[media]
+cast = "asciiverse/casts/shatranj.cast"
+thumbnail_at = 26.0
+
+[release]
+source = "github"

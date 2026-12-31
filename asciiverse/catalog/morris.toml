@@ -1,0 +1,38 @@
+schema_version = 1
+id = "morris"
+kind = "game"
+title = "Morris"
+description = "Three in a row takes a man! Build mills, grind your rival down to two: Nine Men's Morris and its family, from Roman tiles and Viking ships to Morabaraba of South Africa."
+year = 2026
+new = true
+license = "GPL-3.0-or-later"
+repo = "theasciiverse/ancient-games"
+provenance = "The mill game, scratched into Roman tiles, buried with the Gokstad ship and written down for Alfonso X of Castile in 1283, and still played the world over; Asciiverse made six of its forms in 2026."
+topics = ["board", "morris", "mill", "abstract", "europe", "africa", "history", "vs-computer", "hot-seat"]
+genre = "board"
+collection = "ancient-games"
+
+[developer]
+name = "Asciiverse"
+url = "https://asciiverse.sh"
+
+[exec]
+game = "morris"
+args = []
+
+[min_terminal]
+cols = 100
+rows = 30
+
+[requires]
+utf8 = true
+color = "truecolor"
+mouse = true
+gamepad = false
+
+[media]
+cast = "asciiverse/casts/morris.cast"
+thumbnail_at = 52.0
+
+[release]
+source = "github"

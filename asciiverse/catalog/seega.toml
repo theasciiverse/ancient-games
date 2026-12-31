@@ -1,0 +1,38 @@
+schema_version = 1
+id = "seega"
+kind = "game"
+title = "Seega"
+description = "Fill every hole but the centre, then step in and start trapping! Lane's Egyptian game of kelbs, on boards of five, seven and nine, the game guides cut into the summit of the Great Pyramid."
+year = 2026
+new = true
+license = "GPL-3.0-or-later"
+repo = "theasciiverse/ancient-games"
+provenance = "The farmers' game Edward William Lane wrote down in Cairo in 1836, played in holes in the ground; Asciiverse plays his rules on his three boards (2026)."
+topics = ["board", "capture", "abstract", "africa", "egypt", "history", "vs-computer", "hot-seat"]
+genre = "board"
+collection = "ancient-games"
+
+[developer]
+name = "Asciiverse"
+url = "https://asciiverse.sh"
+
+[exec]
+game = "seega"
+args = []
+
+[min_terminal]
+cols = 100
+rows = 30
+
+[requires]
+utf8 = true
+color = "truecolor"
+mouse = true
+gamepad = false
+
+[media]
+cast = "asciiverse/casts/seega.cast"
+thumbnail_at = 40.0
+
+[release]
+source = "github"

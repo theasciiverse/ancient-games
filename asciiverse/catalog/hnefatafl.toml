@@ -1,0 +1,38 @@
+schema_version = 1
+id = "hnefatafl"
+kind = "game"
+title = "Hnefatafl"
+description = "Save the king! Twenty-four raiders ring the board, and he must slip through to a corner: the Viking game of the king, in five rule sets from Copenhagen to Lapland."
+year = 2026
+new = true
+license = "GPL-3.0-or-later"
+repo = "theasciiverse/ancient-games"
+provenance = "The Norse game of the king, played across the Viking world until chess pushed it aside; Linnaeus watched the Sámi play Tablut in 1732. Asciiverse made it in 2026 after today's reconstructions."
+topics = ["board", "strategy", "abstract", "ancient", "viking", "history", "vs-computer", "hot-seat"]
+genre = "board"
+collection = "ancient-games"
+
+[developer]
+name = "Asciiverse"
+url = "https://asciiverse.sh"
+
+[exec]
+game = "hnefatafl"
+args = []
+
+[min_terminal]
+cols = 100
+rows = 30
+
+[requires]
+utf8 = true
+color = "truecolor"
+mouse = true
+gamepad = false
+
+[media]
+cast = "asciiverse/casts/hnefatafl.cast"
+thumbnail_at = 26.0
+
+[release]
+source = "github"

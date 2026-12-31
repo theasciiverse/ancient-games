@@ -1,0 +1,38 @@
+schema_version = 1
+id = "tabula"
+kind = "game"
+title = "Tabula"
+description = "Fifteen men, three dice and the race the emperor Zeno lost: play the Roman ancestor of backgammon, and the older game of twelve lines, against the computer or a friend. Can you beat Zeno's luck?"
+year = 2026
+new = true
+license = "GPL-3.0-or-later"
+repo = "theasciiverse/ancient-games"
+provenance = "The board game of Rome, whose one surviving game position is the emperor Zeno's lost throw of 2, 5 and 6; Asciiverse plays the reconstructions of Becq de Fouquières, Austin, Bell and Murray (2026)."
+topics = ["board", "dice", "race", "backgammon", "europe", "rome", "history", "vs-computer", "hot-seat"]
+genre = "board"
+collection = "ancient-games"
+
+[developer]
+name = "Asciiverse"
+url = "https://asciiverse.sh"
+
+[exec]
+game = "tabula"
+args = []
+
+[min_terminal]
+cols = 100
+rows = 30
+
+[requires]
+utf8 = true
+color = "truecolor"
+mouse = true
+gamepad = false
+
+[media]
+cast = "asciiverse/casts/tabula.cast"
+thumbnail_at = 52.0
+
+[release]
+source = "github"

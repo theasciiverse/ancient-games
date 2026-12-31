@@ -1,0 +1,38 @@
+schema_version = 1
+id = "mehen"
+kind = "game"
+title = "Mehen"
+description = "Hide marbles in your fist, guess your rival's, and race your pharaohs up the coiled serpent to be reborn, setting lions on theirs: one of Egypt's oldest games, as James Masters rebuilt it in 2024."
+year = 2026
+new = true
+license = "GPL-3.0-or-later"
+repo = "theasciiverse/ancient-games"
+provenance = "Played in Egypt from about 3000 BC to the end of the Old Kingdom, then lost with its rules; Asciiverse made it in 2026 from James F. R. Masters' reconstruction of 2024."
+topics = ["board", "race", "guessing", "ancient", "egypt", "history", "vs-computer", "hot-seat", "party"]
+genre = "board"
+collection = "ancient-games"
+
+[developer]
+name = "Asciiverse"
+url = "https://asciiverse.sh"
+
+[exec]
+game = "mehen"
+args = []
+
+[min_terminal]
+cols = 100
+rows = 30
+
+[requires]
+utf8 = true
+color = "truecolor"
+mouse = true
+gamepad = false
+
+[media]
+cast = "asciiverse/casts/mehen.cast"
+thumbnail_at = 40.0
+
+[release]
+source = "github"

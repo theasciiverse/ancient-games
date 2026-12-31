@@ -1,0 +1,38 @@
+schema_version = 1
+id = "senet"
+kind = "game"
+title = "Senet"
+description = "Race through the netherworld on Egypt's board of thirty houses: block, bump and swap, stop on the House of Beauty, and never fall into the House of Water! Kendall's and Bell's rules."
+year = 2026
+new = true
+license = "GPL-3.0-or-later"
+repo = "theasciiverse/ancient-games"
+provenance = "Played in Egypt for three thousand years, by queens and pharaohs and at last by the dead; its rules were lost, and Asciiverse plays Timothy Kendall's and R. C. Bell's reconstructions (2026)."
+topics = ["board", "race", "dice", "ancient", "egypt", "history", "vs-computer", "hot-seat"]
+genre = "board"
+collection = "ancient-games"
+
+[developer]
+name = "Asciiverse"
+url = "https://asciiverse.sh"
+
+[exec]
+game = "senet"
+args = []
+
+[min_terminal]
+cols = 100
+rows = 30
+
+[requires]
+utf8 = true
+color = "truecolor"
+mouse = true
+gamepad = false
+
+[media]
+cast = "asciiverse/casts/senet.cast"
+thumbnail_at = 60.0
+
+[release]
+source = "github"

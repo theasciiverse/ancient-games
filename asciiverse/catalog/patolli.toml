@@ -1,0 +1,38 @@
+schema_version = 1
+id = "patolli"
+kind = "game"
+title = "Patolli"
+description = "Call on Macuilxochitl, cast the five beans and race six stones round the painted cross: the Aztec betting game whose players, with nothing left, staked themselves. Put your purse on the mat!"
+year = 2026
+new = true
+license = "GPL-3.0-or-later"
+repo = "theasciiverse/ancient-games"
+provenance = "The Aztec game Diego Durán described around 1579, before its mats were torn and its beans burned; Asciiverse plays R. C. Bell's suggested rules (1969) on Durán's equipment (2026)."
+topics = ["board", "dice", "race", "americas", "mexico", "aztec", "history", "vs-computer", "hot-seat"]
+genre = "board"
+collection = "ancient-games"
+
+[developer]
+name = "Asciiverse"
+url = "https://asciiverse.sh"
+
+[exec]
+game = "patolli"
+args = []
+
+[min_terminal]
+cols = 100
+rows = 30
+
+[requires]
+utf8 = true
+color = "truecolor"
+mouse = true
+gamepad = false
+
+[media]
+cast = "asciiverse/casts/patolli.cast"
+thumbnail_at = 52.0
+
+[release]
+source = "github"

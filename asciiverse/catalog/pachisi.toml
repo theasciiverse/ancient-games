@@ -1,0 +1,38 @@
+schema_version = 1
+id = "pachisi"
+kind = "game"
+title = "Pachisi and Chaupar"
+description = "Throw the cowries and pray for twenty-five! Race four colours round the great cross with your partner, knock rivals home, and play chaupar as Akbar's court did, sixteen games to a sitting."
+year = 2026
+new = true
+license = "GPL-3.0-or-later"
+repo = "theasciiverse/ancient-games"
+provenance = "The cross-shaped game of India, played at Akbar's court around 1590 and the parent of Ludo; Asciiverse plays it after Tylor (1879), Falkener (1892) and Abu'l-Fazl's Ain-i Akbari (2026)."
+topics = ["board", "dice", "race", "partnership", "asia", "india", "history", "vs-computer", "hot-seat"]
+genre = "board"
+collection = "ancient-games"
+
+[developer]
+name = "Asciiverse"
+url = "https://asciiverse.sh"
+
+[exec]
+game = "pachisi"
+args = []
+
+[min_terminal]
+cols = 100
+rows = 30
+
+[requires]
+utf8 = true
+color = "truecolor"
+mouse = true
+gamepad = false
+
+[media]
+cast = "asciiverse/casts/pachisi.cast"
+thumbnail_at = 52.0
+
+[release]
+source = "github"

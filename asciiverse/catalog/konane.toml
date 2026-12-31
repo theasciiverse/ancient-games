@@ -1,0 +1,38 @@
+schema_version = 1
+id = "konane"
+kind = "game"
+title = "Kōnane"
+description = "Every hollow full, black and white, and every move a jump: leap, take, and leave your rival nothing. The Hawaiian game an officer of Cook's voyage found far more intricate than draughts."
+year = 2026
+new = true
+license = "GPL-3.0-or-later"
+repo = "theasciiverse/ancient-games"
+provenance = "Played across Hawaiʻi with coral and lava pebbles on boards cut in stone, and seen by an officer of Cook's third voyage in 1779; Asciiverse made it in 2026 after Michael Ernst and the park at Puʻuhonua o Hōnaunau."
+topics = ["board", "jumping", "abstract", "oceania", "hawaii", "history", "vs-computer", "hot-seat"]
+genre = "board"
+collection = "ancient-games"
+
+[developer]
+name = "Asciiverse"
+url = "https://asciiverse.sh"
+
+[exec]
+game = "konane"
+args = []
+
+[min_terminal]
+cols = 100
+rows = 30
+
+[requires]
+utf8 = true
+color = "truecolor"
+mouse = true
+gamepad = false
+
+[media]
+cast = "asciiverse/casts/konane.cast"
+thumbnail_at = 26.0
+
+[release]
+source = "github"

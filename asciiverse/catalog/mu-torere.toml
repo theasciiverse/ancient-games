@@ -1,0 +1,38 @@
+schema_version = 1
+id = "mu-torere"
+kind = "game"
+title = "Mū tōrere"
+description = "Four men each on an eight-armed star, one empty point, and nothing ever taken: block your rival until they cannot move. The Māori game of the East Coast, where one slip ends it."
+year = 2026
+new = true
+license = "GPL-3.0-or-later"
+repo = "theasciiverse/ancient-games"
+provenance = "A game of Ngāti Porou on New Zealand's East Coast, its star drawn in charcoal on plank or bark; Tuta Nihoniho explained it to Elsdon Best, who published it in 1925. Asciiverse made it in 2026."
+topics = ["board", "blocking", "abstract", "oceania", "new-zealand", "history", "vs-computer", "hot-seat"]
+genre = "board"
+collection = "ancient-games"
+
+[developer]
+name = "Asciiverse"
+url = "https://asciiverse.sh"
+
+[exec]
+game = "mu-torere"
+args = []
+
+[min_terminal]
+cols = 100
+rows = 30
+
+[requires]
+utf8 = true
+color = "truecolor"
+mouse = true
+gamepad = false
+
+[media]
+cast = "asciiverse/casts/mu-torere.cast"
+thumbnail_at = 40.0
+
+[release]
+source = "github"
