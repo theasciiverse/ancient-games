@@ -11,17 +11,18 @@ use crate::app::{Game, Phase};
 use crate::rules::{Position, Rules, Setup, Side, Slot};
 use ancient_core::draw::{AMBER, BG, DIM, TEXT, fill, put, wrap};
 use ancient_core::player::Player;
+use ancient_core::look::{Material, Pix, Shape, ink, middle, shade};
 use ancient_core::shell::{self, Help, Menu};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
-const WOOD: Color = Color::Rgb(58, 38, 22);
-const PIT: Color = Color::Rgb(34, 22, 12);
-const RIM: Color = Color::Rgb(120, 86, 52);
+const WOOD: Color = Color::Rgb(112, 72, 40);
+const PIT: Color = Color::Rgb(66, 40, 22);
+const NAME: Color = Color::Rgb(232, 200, 150);
 const SEED: Color = Color::Rgb(222, 204, 160);
 const BLOOD: Color = Color::Rgb(210, 70, 50);
-const CLOSED: Color = Color::Rgb(70, 52, 36);
+const CLOSED: Color = Color::Rgb(96, 64, 38);
 
 /// Where each pit was drawn, for mouse clicks.
 #[derive(Default, Clone)]
@@ -67,7 +68,9 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     let title = Style::new().fg(AMBER).bg(BG).add_modifier(Modifier::BOLD);
     put(buf, bx, area.y, "MANCALA", title);
     put(buf, bx + 9, area.y, game.rules.name, Style::new().fg(DIM).bg(BG));
-    fill(buf, Rect::new(bx, by, bw, bh), WOOD);
+    let mut pix = Pix::new(area);
+    pix.board(Rect::new(bx, by, bw, bh), Material::Wood, WOOD);
+    let mut words: Vec<(u16, u16, String, Color)> = Vec::new();
 
     let legal = game.legal();
     let arranging = matches!(game.phase, Phase::Arrange { .. });
@@ -86,22 +89,22 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
         let under_cursor = cursor_on
             && (game.cursor == p || (arranging && wise && game.cursor as usize % n == p as usize % n));
         let rim = if flash {
-            BLOOD
+            Some((BLOOD, 1.3, 1.0))
         } else if under_cursor {
-            AMBER
+            Some((AMBER, 1.3, 1.0))
         } else if legal.contains(&p) {
-            Color::Rgb(200, 160, 90)
+            Some((AMBER, 0.9, 0.45))
         } else {
-            RIM
+            None
         };
-        draw_pit(buf, cell, pos, p, rim, under_cursor);
-        // The name under South's pits and over North's.
+        draw_pit(&mut pix, &mut words, cell, pos, p, rim);
+        // The name under South's pits and over North's, or the hand.
         let label_y = if north { by } else { by + 3 + 2 * ph };
-        let name = pos.name(p).to_string();
-        put(buf, x + (pw - 1) / 2, label_y, &name, Style::new().fg(Color::Rgb(160, 130, 90)).bg(WOOD));
+        let cx = x + (pw - 1) / 2;
         if game.hand > 0 && game.hand_at == Some(Slot::Pit(p)) {
-            let text = format!("✋{}", game.hand);
-            put(buf, x + (pw - 1) / 2 - 1, label_y, &text, Style::new().fg(AMBER).bg(WOOD).add_modifier(Modifier::BOLD));
+            words.push((cx - 1, label_y, format!("✋{}", game.hand), AMBER));
+        } else {
+            words.push((cx, label_y, pos.name(p).to_string(), NAME));
         }
     }
     // The stores: South's after its last pit, North's after its last.
@@ -109,118 +112,93 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
         let right = (side == Side::South) != mirror;
         let x = if right { x0 + n as u16 * pw } else { bx + 1 };
         let cell = Rect::new(x, by + 1, sw, 2 * ph + 2);
-        draw_store(buf, cell, pos.stores[side.index()], side);
+        draw_store(&mut pix, &mut words, cell, pos.stores[side.index()], side);
         if game.hand > 0 && game.hand_at == Some(Slot::Store(side)) {
-            put(buf, x + 1, by, &format!("✋{}", game.hand), Style::new().fg(AMBER).bg(WOOD).add_modifier(Modifier::BOLD));
+            words.push((x + 1, by, format!("✋{}", game.hand), AMBER));
         }
+    }
+    pix.blit(buf);
+    for (x, y, text, colour) in &words {
+        ink(buf, *x, *y, text, *colour, true);
     }
 
     draw_panel(buf, Rect::new(bx, by + bh + 1, bw.max(60).min(area.width), area.bottom().saturating_sub(by + bh + 1)), game);
 }
 
-/// A pit: a rim, the count, and the seeds as dots while they fit.
-fn draw_pit(buf: &mut Buffer, cell: Rect, pos: &Position, p: u8, rim: Color, bold: bool) {
-    let closed = pos.closed[p as usize];
-    let tuz = pos.tuz_owner(p);
-    let inner = Rect::new(cell.x + 1, cell.y + 1, cell.width - 2, cell.height - 2);
-    fill(buf, inner, if closed { CLOSED } else { PIT });
-    let style = if bold {
-        Style::new().fg(rim).bg(WOOD).add_modifier(Modifier::BOLD)
-    } else {
-        Style::new().fg(rim).bg(WOOD)
+/// The middle and the reach, across and down in pixels, of the bowl cut
+/// into the cells of `cell`.
+fn bowl(cell: Rect) -> ((f32, f32), (f32, f32)) {
+    (middle(cell), (cell.width as f32 / 2.0 - 0.6, cell.height as f32 - 0.6))
+}
+
+/// A heap of `n` seeds in the pixels about (`x`, `y`), `rx` by `ry`: in
+/// rows from the middle out, apart while they are few, close together when
+/// they are many, and a second layer on top when the bowl is full.
+fn heap(pix: &mut Pix, (x, y): (f32, f32), (rx, ry): (f32, f32), n: u16, r: f32) {
+    // On whole pixels, so that each seed is sharp.
+    let (x, y) = (x.round(), y.round());
+    let places = |pitch: f32| {
+        let (kx, ky) = (((rx - r) / pitch) as i32, ((ry - r) / pitch) as i32);
+        let mut at: Vec<(f32, f32)> = (-ky..=ky)
+            .flat_map(|j| (-kx..=kx).map(move |i| (i as f32 * pitch, j as f32 * pitch)))
+            .collect();
+        at.sort_by(|a, b| (a.0.hypot(a.1 * 1.3)).total_cmp(&b.0.hypot(b.1 * 1.3)));
+        at
     };
-    let (r, b) = (cell.right() - 1, cell.bottom() - 1);
-    for x in cell.x..=r {
-        let (top, bottom) = match x {
-            x if x == cell.x => ("╭", "╰"),
-            x if x == r => ("╮", "╯"),
-            _ => ("─", "─"),
-        };
-        put(buf, x, cell.y, top, style);
-        put(buf, x, b, bottom, style);
-    }
-    for y in cell.y + 1..b {
-        put(buf, cell.x, y, "│", style);
-        put(buf, r, y, "│", style);
-    }
-    if closed {
-        let mid = inner.y + inner.height / 2;
-        let x = inner.x + inner.width.saturating_sub(1) / 2;
-        put(buf, x, mid, "╳", Style::new().fg(RIM).bg(CLOSED));
-        return;
-    }
-    let seeds = pos.pits[p as usize];
-    if let Some(owner) = tuz {
-        let text = if owner == Side::South { "tuz S" } else { "tuz N" };
-        put(buf, inner.x + inner.width.saturating_sub(5) / 2, inner.y, text, Style::new().fg(AMBER).bg(PIT));
-        return;
-    }
-    let count = seeds.to_string();
-    let cx = inner.x + inner.width.saturating_sub(count.len() as u16) / 2;
-    put(buf, cx, inner.y, &count, Style::new().fg(TEXT).bg(PIT).add_modifier(Modifier::BOLD));
-    // In a large pit the seeds lie apart, a column between them, the heap
-    // centred in the pit below the count.
-    if inner.height >= 6 {
-        let per_row = (inner.width as usize).div_ceil(2);
-        let rows = inner.height as usize - 2;
-        let room = per_row * rows;
-        let shown = (seeds as usize).min(room);
-        let used = shown.div_ceil(per_row);
-        let top = inner.y + 2 + ((rows - used) / 2) as u16;
-        for i in 0..shown {
-            let row = i / per_row;
-            let in_row = (shown - row * per_row).min(per_row) as u16;
-            let x = inner.x + (inner.width - (2 * in_row - 1)) / 2 + 2 * (i % per_row) as u16;
-            let glyph = if seeds as usize > room && i == shown - 1 { "+" } else { "•" };
-            put(buf, x, top + row as u16, glyph, Style::new().fg(SEED).bg(PIT));
-        }
-        return;
-    }
-    // The seeds themselves, while they fit in the rows below the count.
-    let rows = inner.height.saturating_sub(1);
-    let room = (inner.width as usize) * rows as usize;
-    let shown = (seeds as usize).min(room);
-    let per_row = inner.width as usize;
-    for i in 0..shown {
-        let row = (i / per_row) as u16;
-        // Each row of seeds centred in the pit.
-        let in_row = (shown - row as usize * per_row).min(per_row) as u16;
-        let colm = (i % per_row) as u16 + (inner.width - in_row) / 2;
-        let glyph = if seeds as usize > room && i == shown - 1 { "+" } else { "•" };
-        put(buf, inner.x + colm, inner.y + 1 + row, glyph, Style::new().fg(SEED).bg(PIT));
+    let wide = places((r * 3.0).round());
+    let at = if wide.len() >= n as usize { wide } else { places((r * 2.0).round()) };
+    for i in 0..n as usize {
+        let ((dx, dy), layer) = (at[i % at.len()], i / at.len());
+        // Light beside dark, so that seeds lying close stay apart.
+        let odd = ((dx + dy) / (r * 2.0)).round() as i32 + layer as i32;
+        let tint = if odd % 2 == 0 { 0.12 } else { -0.3 };
+        // The next layer lies in the gaps of the one below.
+        let off = if layer % 2 == 1 { 1.0 } else { 0.0 };
+        pix.piece(Shape::Stone, (x + dx + off, y + dy + off), r, shade(SEED, tint), 0.0, 1.0);
     }
 }
 
-/// A store: its owner and the seeds in it.
-fn draw_store(buf: &mut Buffer, cell: Rect, seeds: u16, side: Side) {
-    let inner = Rect::new(cell.x + 1, cell.y + 1, cell.width - 2, cell.height - 2);
-    fill(buf, inner, PIT);
-    let style = Style::new().fg(RIM).bg(WOOD);
-    let (r, b) = (cell.right() - 1, cell.bottom() - 1);
-    for x in cell.x..=r {
-        let (top, bottom) = match x {
-            x if x == cell.x => ("╭", "╰"),
-            x if x == r => ("╮", "╯"),
-            _ => ("─", "─"),
-        };
-        put(buf, x, cell.y, top, style);
-        put(buf, x, b, bottom, style);
+type Words = Vec<(u16, u16, String, Color)>;
+
+/// A pit: a bowl cut into the wood, the count, and the seeds in a heap.
+/// `rim` is the colour, width and strength of a line round it.
+fn draw_pit(pix: &mut Pix, words: &mut Words, cell: Rect, pos: &Position, p: u8, rim: Option<(Color, f32, f32)>) {
+    let closed = pos.closed[p as usize];
+    let (at, reach) = bowl(cell);
+    pix.bowl(at, reach, if closed { CLOSED } else { PIT });
+    if let Some((colour, width, alpha)) = rim {
+        pix.lip(at, (reach.0 - 0.5, reach.1 - 0.5), width, colour, alpha);
     }
-    for y in cell.y + 1..b {
-        put(buf, cell.x, y, "│", style);
-        put(buf, r, y, "│", style);
+    let mut word = |text: &str, y: u16, colour| {
+        words.push((cell.x + cell.width.saturating_sub(text.chars().count() as u16) / 2, y, text.to_string(), colour));
+    };
+    if closed {
+        return word("╳", cell.y + cell.height / 2, WOOD);
     }
-    let name = side.name();
-    let mid = inner.y + inner.height / 2;
-    put(buf, inner.x + inner.width.saturating_sub(name.len() as u16) / 2, mid - 1, name, Style::new().fg(DIM).bg(PIT));
+    if let Some(owner) = pos.tuz_owner(p) {
+        return word(if owner == Side::South { "tuz S" } else { "tuz N" }, cell.y + cell.height / 2, AMBER);
+    }
+    // The count at the top of the pit, the seeds in the rest.
+    let seeds = pos.pits[p as usize];
+    word(&seeds.to_string(), cell.y, if seeds > 0 { TEXT } else { DIM });
+    let r = match cell.height {
+        0..=6 => 1.0,
+        7..=9 => 1.5,
+        _ => 2.0,
+    };
+    heap(pix, (at.0, at.1 + 1.0), (reach.0 - 0.4, reach.1 - 0.9), seeds.into(), r);
+}
+
+/// A store: its owner, the count, and the seeds in it.
+fn draw_store(pix: &mut Pix, words: &mut Words, cell: Rect, seeds: u16, side: Side) {
+    let (at, reach) = bowl(cell);
+    pix.bowl(at, reach, PIT);
     let count = seeds.to_string();
-    put(
-        buf,
-        inner.x + inner.width.saturating_sub(count.len() as u16) / 2,
-        mid,
-        &count,
-        Style::new().fg(SEED).bg(PIT).add_modifier(Modifier::BOLD),
-    );
+    let mid = |text: &str| cell.x + cell.width.saturating_sub(text.chars().count() as u16) / 2;
+    words.push((mid(side.name()), cell.y + 1, side.name().to_string(), NAME));
+    words.push((mid(&count), cell.y + 2, count.clone(), TEXT));
+    let r = if cell.width >= 11 { 1.5 } else { 1.0 };
+    heap(pix, (at.0, at.1 + 2.5), (reach.0 - 0.8, reach.1 - 4.0), seeds, r);
 }
 
 fn draw_panel(buf: &mut Buffer, panel: Rect, game: &Game) {

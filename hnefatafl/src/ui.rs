@@ -5,6 +5,8 @@
 
 use crate::app::{Game, Phase};
 use crate::rules::{Escape, Move, Piece, Rules, Side, Square};
+use ancient_core::look::{Material, Pix, Shape, ink, middle};
+use ancient_core::motion::{self, Motion, Token};
 use ancient_core::ornament;
 use ancient_core::draw::{AMBER, BG, DIM, TEXT, fill, put, wrap};
 use ancient_core::player::Player;
@@ -27,6 +29,7 @@ const BLOOD: Color = Color::Rgb(200, 50, 40);
 #[derive(Default, Clone)]
 pub struct Hits {
     pub squares: Vec<(Rect, Square)>,
+    motion: Motion,
 }
 
 const PANEL: u16 = 34;
@@ -59,7 +62,9 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     let total = bw + 2 + PANEL;
     let bx = area.x + area.width.saturating_sub(total) / 2;
     let by = area.y + area.height.saturating_sub(bh) / 2;
-    fill(buf, Rect::new(bx, by, bw, bh), FRAME);
+    let board = Rect::new(bx, by, bw, bh);
+    let mut pix = Pix::new(area);
+    pix.board(board, Material::Wood, FRAME);
     let cell = |s: Square| Rect::new(bx + 1 + s.1 as u16 * cw, by + 1 + s.0 as u16 * ch, cw, ch);
 
     let targets = game.targets();
@@ -72,61 +77,87 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
         _ => Vec::new(),
     };
 
+    let mut men = Vec::new();
+    let reach = ch as f32 * 0.9;
     for r in 0..n {
         for c in 0..n {
             let s = (r, c);
             let rect = cell(s);
             hits.squares.push((rect, s));
-            let wood = if game.selected == Some(s) {
-                PICKED
-            } else if rules.restricted(s) {
-                KONAKIS
-            } else if (r + c) % 2 == 0 {
-                WOOD_A
-            } else {
-                WOOD_B
-            };
-            fill(buf, rect, wood);
-            let mid_x = rect.x + cw / 2 - 1;
-            let mid_y = rect.y + (ch - 1) / 2;
-            match game.position.at(s) {
-                Some(p) => {
-                    let colour = if doomed.contains(&s) { BLOOD } else { piece_colour(p) };
-                    draw_piece(buf, rect, colour, wood, p == Piece::King);
-                }
-                None if targets.contains(&s) => {
-                    put(buf, mid_x, mid_y, "◆◆", Style::new().fg(AMBER).bg(wood));
-                }
-                None if game.taken.contains(&s) => {
-                    put(buf, mid_x, mid_y, "××", Style::new().fg(BLOOD).bg(wood).add_modifier(Modifier::BOLD));
-                }
-                None if rules.restricted(s) => {
-                    put(buf, mid_x, mid_y, "╳╳", Style::new().fg(WOOD_B).bg(wood));
-                }
-                None => {}
+            pix.surface(rect, Material::Wood, wood_at(rules, s));
+            if rules.restricted(s) {
+                // The throne and the corners, marked with a cross.
+                let ((x, y), k) = (middle(rect), ch as f32 * 0.6);
+                pix.stroke((x - k, y - k), (x + k, y + k), 0.8, WOOD_A, 0.6);
+                pix.stroke((x - k, y + k), (x + k, y - k), 0.8, WOOD_A, 0.6);
+            }
+            if game.selected == Some(s) {
+                pix.wash(rect, PICKED, 0.8);
+            } else if targets.contains(&s) {
+                pix.wash(rect, AMBER, 0.25);
+            }
+            if let Some(p) = game.position.at(s) {
+                let kind = match p {
+                    Piece::Attacker => 0,
+                    Piece::Defender => 1,
+                    Piece::King => 2,
+                };
+                men.push(Token { place: (r * n + c) as u32, kind, at: middle(rect) });
             }
         }
     }
-
     // Where the last move came from and went.
     if let Some(mv) = game.last
         && game.selected.is_none()
     {
-        let from = cell(mv.from);
-        if game.position.at(mv.from).is_none() {
-            put(buf, from.x + cw / 2 - 1, from.y + (ch - 1) / 2, "··", Style::new().fg(FRAME).bg(wood_at(rules, mv.from)));
+        pix.frame(cell(mv.from), AMBER, 0.3);
+        pix.wash(cell(mv.to), AMBER, 0.4);
+    }
+    for s in &doomed {
+        pix.wash(cell(*s), BLOOD, 0.7);
+    }
+    for m in hits.motion.frame(motion::layout(board, rules.id), &men) {
+        let piece = [Piece::Attacker, Piece::Defender, Piece::King][m.kind as usize];
+        if piece == Piece::King {
+            // Ringed, and with a cross where there is room, to tell him from
+            // the others by more than colour.
+            let (x, y) = (m.at.0, m.at.1 - m.lift);
+            pix.ring((x, y), reach + 0.4, 0.9, KING, 0.75 * m.alpha);
+            pix.piece(Shape::Ball, m.at, reach, KING, m.lift, m.alpha);
+            if ch >= 3 {
+                let k = reach * 0.5;
+                for (dx, dy) in [(k, 0.0), (0.0, k)] {
+                    pix.stroke((x - dx, y - dy), (x + dx, y + dy), ch as f32 * 0.32, FRAME, 0.85 * m.alpha);
+                }
+            }
+        } else {
+            pix.piece(Shape::Stone, m.at, reach, piece_colour(piece), m.lift, m.alpha);
         }
-        frame(buf, cell(mv.to), Style::new().fg(FRAME));
     }
     if game.human_to_move() {
-        frame(buf, cell(game.cursor), Style::new().fg(AMBER).add_modifier(Modifier::BOLD));
+        pix.aim(middle(cell(game.cursor)), ch as f32);
+    }
+    pix.blit(buf);
+    for r in 0..n {
+        for c in 0..n {
+            let (s, rect) = ((r, c), cell((r, c)));
+            let (x, y) = (rect.x + cw / 2 - 1, rect.y + (ch - 1) / 2);
+            if game.position.at(s).is_some() {
+                continue;
+            }
+            if targets.contains(&s) {
+                ink(buf, x, y, "◆◆", AMBER, false);
+            } else if game.taken.contains(&s) {
+                ink(buf, x, y, "××", BLOOD, true);
+            }
+        }
     }
 
     // The files and ranks, a to k and 1 to 11 from the bottom, as tafl
     // players write moves.
     for c in 0..n {
         let x = bx + 1 + c as u16 * cw + cw / 2 - 1;
-        put(buf, x, by + bh - 1, &((b'a' + c as u8) as char).to_string(), Style::new().fg(DIM).bg(FRAME));
+        ink(buf, x, by + bh - 1, &((b'a' + c as u8) as char).to_string(), Color::Rgb(170, 150, 120), false);
     }
 
     draw_panel(buf, Rect::new(bx + bw + 2, by, PANEL, bh.max(20)), game);
@@ -183,49 +214,6 @@ fn wood_at(rules: &Rules, s: Square) -> Color {
         WOOD_A
     } else {
         WOOD_B
-    }
-}
-
-/// Thin bars down both sides of a square.
-fn frame(buf: &mut Buffer, rect: Rect, style: Style) {
-    for y in rect.y..rect.bottom() {
-        if let Some(cell) = buf.cell_mut((rect.x, y)) {
-            cell.set_char('▏').set_fg(style.fg.unwrap_or(AMBER));
-        }
-        if let Some(cell) = buf.cell_mut((rect.right() - 1, y)) {
-            cell.set_char('▕').set_fg(style.fg.unwrap_or(AMBER));
-        }
-    }
-}
-
-/// A round piece, drawn with half blocks in the middle of its square; the
-/// king a little wider, with a cross when there is room.
-fn draw_piece(buf: &mut Buffer, rect: Rect, colour: Color, wood: Color, king: bool) {
-    let (cw, ch) = (rect.width, rect.height);
-    if ch == 1 {
-        put(buf, rect.x + cw / 2 - 1, rect.y, if king { "◆◆" } else { "●●" }, Style::new().fg(colour).bg(wood));
-        return;
-    }
-    let w = cw - 2;
-    let x = rect.x + (cw - w) / 2;
-    // In half rows: from 1 to 2ch - 2, centred.
-    for row in 0..ch {
-        let top = 2 * row; // the upper half of this row
-        let upper = top >= 1 && top <= 2 * ch - 2;
-        let lower = top + 1 >= 1 && top + 1 <= 2 * ch - 2;
-        let glyph = match (upper, lower) {
-            (true, true) => "█",
-            (false, true) => "▄",
-            (true, false) => "▀",
-            _ => continue,
-        };
-        for dx in 0..w {
-            put(buf, x + dx, rect.y + row, glyph, Style::new().fg(colour).bg(wood));
-        }
-    }
-    if king && ch >= 3 {
-        let style = Style::new().fg(FRAME).bg(colour).add_modifier(Modifier::BOLD);
-        put(buf, rect.x + cw / 2 - 1, rect.y + ch / 2, "✚", style);
     }
 }
 

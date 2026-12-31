@@ -4,6 +4,8 @@
 
 use crate::app::{Game, Phase};
 use crate::rules::{Board, Outcome, Rules, Side};
+use ancient_core::look::{Material, Pix, Shape, around, ink, margins, mid};
+use ancient_core::motion::{self, Motion, Token};
 use ancient_core::ornament;
 use ancient_core::draw::{AMBER, BG, DIM, TEXT, fill, put, wrap};
 use ancient_core::player::Player;
@@ -17,29 +19,29 @@ const LINE: Color = Color::Rgb(74, 48, 24);
 const WHITE: Color = Color::Rgb(250, 248, 240);
 const BLACK: Color = Color::Rgb(24, 20, 18);
 const MARK: Color = Color::Rgb(160, 26, 16);
-const PICKED: Color = Color::Rgb(226, 190, 120);
+const PICKED: Color = Color::Rgb(255, 214, 120);
 
 /// Where each point was drawn, for mouse clicks.
 #[derive(Default, Clone)]
 pub struct Hits {
     pub points: Vec<(Rect, usize)>,
+    motion: Motion,
 }
 
 /// Columns and rows between neighbouring grid lines: twice as many
 /// columns as rows, so the diagonals run at 45 degrees on the screen.
 fn spacing(board: &Board, area: Rect) -> (u16, u16) {
     let gaps = board.size as u16 - 1;
-    let sy = (area.height.saturating_sub(6) / gaps).clamp(2, 10);
+    let sy = (area.height.saturating_sub(5) / gaps).clamp(2, 10);
     let sy = sy.min(area.width.saturating_sub(42) / (2 * gaps)).max(2);
     (2 * sy, sy)
 }
 
-fn man(side: Side) -> Style {
-    let colour = match side {
+fn colour(side: Side) -> Color {
+    match side {
         Side::White => WHITE,
         Side::Black => BLACK,
-    };
-    Style::new().fg(colour).bg(WOOD).add_modifier(Modifier::BOLD)
+    }
 }
 
 pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
@@ -48,92 +50,89 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     let board = &game.board;
     let gaps = board.size as u16 - 1;
     let (sx, sy) = spacing(board, area);
-    let bw = gaps * sx + 7;
-    let bh = gaps * sy + 3;
     let panel_w = 34u16;
+    // A man's size: a little over two thirds of the room between points.
+    let (mx, my, reach) = margins(area, gaps * sx, gaps * sy, panel_w + 3, sy as f32 * 0.72);
+    let bw = gaps * sx + 1 + 2 * mx;
+    let bh = gaps * sy + 1 + 2 * my;
     let total = bw + 3 + panel_w;
     let bx = area.x + area.width.saturating_sub(total) / 2;
     let by = area.y + area.height.saturating_sub(bh) / 2;
-    fill(buf, Rect::new(bx, by, bw, bh), WOOD);
+    let wood = Rect::new(bx, by, bw, bh);
+    let mut pix = Pix::new(area);
+    pix.board(wood, Material::Wood, WOOD);
     let at = |p: usize| {
         let (r, c) = board.points[p];
-        (bx + 3 + c as u16 * sx, by + 1 + r as u16 * sy)
+        (bx + mx + c as u16 * sx, by + my + r as u16 * sy)
     };
+    let px = |p: usize| mid(at(p).0, at(p).1);
 
-    // The lines, segment by segment between neighbours.
-    let line = Style::new().fg(LINE).bg(WOOD);
+    // The lines, cut into the wood, and a dot on each point.
     for l in &board.lines {
         for w in l.windows(2) {
-            let ((x0, y0), (x1, y1)) = (at(w[0]), at(w[1]));
-            if y0 == y1 {
-                for x in x0.min(x1) + 1..x0.max(x1) {
-                    put(buf, x, y0, "─", line);
-                }
-            } else if x0 == x1 {
-                for y in y0.min(y1) + 1..y0.max(y1) {
-                    put(buf, x0, y, "│", line);
-                }
-            } else {
-                // A diagonal: two columns a row.
-                let down_right = (x1 > x0) == (y1 > y0);
-                let (x, y) = if y0 < y1 { (x0, y0) } else { (x1, y1) };
-                let glyph = if down_right { "╲" } else { "╱" };
-                for i in 1..y0.abs_diff(y1) {
-                    let dx = 2 * i;
-                    let cx = if down_right { x + dx } else { x - dx };
-                    let cx = if down_right { cx - 1 } else { cx + 1 };
-                    put(buf, cx, y + i, glyph, line);
-                }
-            }
+            pix.groove(px(w[0]), px(w[1]), 1.0, LINE);
         }
+    }
+    for p in 0..board.len() {
+        pix.dot(px(p), 1.0 + sy as f32 * 0.06, LINE, 0.95);
     }
 
     let lit = game.targets();
     let taking = game.pending.is_some();
-    for p in 0..board.len() {
-        let (x, y) = at(p);
-        hits.points.push((Rect::new(x.saturating_sub(1), y, 3, 1), p));
-        let (glyph, mut style) = match game.position.side_at(p) {
-            Some(side) if taking && lit.contains(&p) => ("●", man(side).fg(MARK)),
-            Some(side) => ("●", man(side)),
-            None if lit.contains(&p) => ("◆", Style::new().fg(MARK).bg(WOOD).add_modifier(Modifier::BOLD)),
-            None => ("•", line.add_modifier(Modifier::BOLD)),
-        };
-        if game.selected == Some(p) {
-            style = style.bg(PICKED);
-        }
-        // A man entered or moved whose mill has still to choose what it
-        // takes: shown where it went, gone from where it was.
-        if let Some((from, to, _)) = &game.pending {
-            if *to as usize == p {
-                put(buf, x, y, "●", man(game.position.to_move).bg(PICKED));
-                continue;
-            }
-            if *from == Some(p as u8) {
-                put(buf, x, y, "•", line.add_modifier(Modifier::BOLD));
-                continue;
-            }
-        }
-        put(buf, x, y, glyph, style);
-    }
-    // Where the last move went, and the men it took.
+    // Where the last move went, and where it came from.
     if let Some(mv) = &game.last
         && game.selected.is_none()
         && !taking
     {
-        let (x, y) = at(mv.to as usize);
-        put(buf, x - 1, y, "·", Style::new().fg(LINE).bg(WOOD));
-        put(buf, x + 1, y, "·", Style::new().fg(LINE).bg(WOOD));
-        for q in mv.taken() {
-            let (x, y) = at(q);
-            put(buf, x, y, "×", Style::new().fg(MARK).bg(WOOD).add_modifier(Modifier::BOLD));
+        pix.ring(px(mv.to as usize), reach + 0.9, 1.0, PICKED, 0.8);
+        if let Some(from) = mv.from {
+            pix.ring(px(from as usize), reach * 0.7, 0.9, PICKED, 0.5);
         }
     }
+    // A man entered or moved whose mill has still to choose what it takes:
+    // shown where it went, gone from where it was.
+    let (from, to) = match &game.pending {
+        Some((from, to, _)) => (from.map(usize::from), Some(*to as usize)),
+        None => (None, None),
+    };
+    let mut men = Vec::new();
+    for p in 0..board.len() {
+        let (x, y) = at(p);
+        hits.points.push((around(x, y, reach), p));
+        let side = if to == Some(p) { Some(game.position.to_move) } else { game.position.side_at(p) };
+        if let Some(side) = side.filter(|_| from != Some(p)) {
+            men.push(Token { place: p as u32, kind: side.index() as u32, at: px(p) });
+        }
+        if game.selected == Some(p) || to == Some(p) {
+            pix.ring(px(p), reach + 0.7, 1.4, PICKED, 1.0);
+        } else if lit.contains(&p) {
+            let mark = if taking { MARK } else { PICKED };
+            pix.ring(px(p), if taking { reach + 0.7 } else { reach * 0.75 }, 1.2, mark, 0.9);
+        }
+    }
+    for m in hits.motion.frame(motion::layout(wood, game.rules.id), &men) {
+        pix.piece(Shape::Disc, m.at, reach, colour(Side::BOTH[m.kind as usize]), m.lift, m.alpha);
+    }
     if game.human_to_move() {
-        let (x, y) = at(game.cursor);
-        let style = Style::new().fg(MARK).bg(WOOD).add_modifier(Modifier::BOLD);
-        put(buf, x - 1, y, "[", style);
-        put(buf, x + 1, y, "]", style);
+        pix.aim(px(game.cursor), reach);
+    }
+    pix.blit(buf);
+
+    for p in 0..board.len() {
+        let (x, y) = at(p);
+        if lit.contains(&p) {
+            ink(buf, x, y, if taking { "✕" } else { "◆" }, MARK, true);
+        }
+    }
+    // The men the last move took.
+    if let Some(mv) = &game.last
+        && game.selected.is_none()
+        && !taking
+    {
+        for q in mv.taken().filter(|&q| game.position.side_at(q).is_none()) {
+            let (x, y) = at(q);
+            ink(buf, x, y, "×", MARK, true);
+        }
     }
 
     draw_panel(buf, Rect::new(bx + bw + 3, by, panel_w, bh.max(16)), game);

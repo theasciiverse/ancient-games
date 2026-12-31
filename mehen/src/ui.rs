@@ -4,6 +4,8 @@
 
 use crate::app::{Game, Phase, lion_word};
 use crate::rules::{GRID, HOME, LIONS, Lion, Rules, SQUARES, Team, coil};
+use ancient_core::look::{Material, Pix, Shape, ink, middle};
+use ancient_core::motion::{self, Motion, Token};
 use ancient_core::ornament;
 use ancient_core::draw::{AMBER, BG, DIM, TEXT, centre, fill, put, wrap};
 use ancient_core::player::Player;
@@ -12,7 +14,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
-const DISC: Color = Color::Rgb(58, 50, 40);
+const DISC: Color = Color::Rgb(72, 60, 46);
 const STONE_A: Color = Color::Rgb(206, 190, 158);
 const STONE_B: Color = Color::Rgb(190, 172, 138);
 const INCISED: Color = Color::Rgb(120, 104, 80);
@@ -49,6 +51,7 @@ pub struct Hits {
     pub numbers: Vec<(Rect, u8)>,
     /// Yes and no.
     pub answers: Vec<(Rect, bool)>,
+    motion: Motion,
 }
 
 const PANEL: u16 = 36;
@@ -105,42 +108,66 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
         }
     }
 
-    fill(buf, Rect::new(bx, by, bw, bh), DISC);
+    let slab = Rect::new(bx, by, bw, bh);
+    let mut pix = Pix::new(area);
+    pix.board(slab, Material::Stone, DISC);
     let path = coil(GRID.0, GRID.1);
-    for (i, &(r, c)) in path.iter().enumerate() {
+    let rect_of = |i: usize| {
+        let (r, c) = path[i];
+        Rect::new(bx + 1 + c as u16 * cw, by + 1 + r as u16 * ch, cw, ch)
+    };
+    let mut marbles = Vec::new();
+    for i in 0..path.len() {
         let square = i as u8 + 1;
-        let rect = Rect::new(bx + 1 + c as u16 * cw, by + 1 + r as u16 * ch, cw, ch);
+        let rect = rect_of(i);
         let occupant = (0..game.state.pharaohs.len()).find(|&p| game.state.pharaohs[p].pos == square);
-        let stone = if occupant.is_some() && occupant == chosen {
-            PICKED
-        } else if square == SQUARES {
+        let stone = if square == SQUARES {
             HEAD
         } else if i % 2 == 0 {
             STONE_A
         } else {
             STONE_B
         };
-        fill(buf, rect, stone);
-        let mid_x = rect.x + cw / 2 - 1;
-        let mid_y = rect.y + (ch - 1) / 2;
+        // The serpent's body stands a little above the slab.
+        pix.surface(rect, if square == SQUARES { Material::Glaze } else { Material::Stone }, stone);
+        let (r, c) = path[i];
+        let body = |r: usize, c: usize| path.contains(&(r, c));
+        if r == 0 || !body(r - 1, c) {
+            pix.stroke((rect.x as f32 + 0.5, rect.y as f32 * 2.0 + 0.5), (rect.right() as f32 - 0.5, rect.y as f32 * 2.0 + 0.5), 1.0, Color::Rgb(255, 246, 224), 0.35);
+        }
+        if !body(r + 1, c) {
+            let y = rect.bottom() as f32 * 2.0 - 0.5;
+            pix.stroke((rect.x as f32 + 0.5, y), (rect.right() as f32 - 0.5, y), 1.0, Color::Rgb(30, 22, 14), 0.4);
+        }
+        if let Some(p) = occupant {
+            hits.pharaohs.push((rect, p));
+            marbles.push(Token { place: square as u32, kind: p as u32, at: middle(rect) });
+            if chosen == Some(p) {
+                pix.wash(rect, PICKED, 0.9);
+                pix.frame(rect, AMBER, 1.0);
+            } else if choosable.contains(&p) {
+                pix.frame(rect, AMBER, 0.5);
+            }
+        }
+    }
+    for m in hits.motion.frame(motion::layout(slab, game.rules.id), &marbles) {
+        pix.piece(Shape::Ball, m.at, ch as f32 * 0.9, marble(game, m.kind as usize), m.lift, m.alpha);
+    }
+    pix.blit(buf);
+    for i in 0..path.len() {
+        let square = i as u8 + 1;
+        let rect = rect_of(i);
+        let (x, y) = (rect.x + cw / 2 - 1, rect.y + (ch - 1) / 2);
+        let occupant = (0..game.state.pharaohs.len()).find(|&p| game.state.pharaohs[p].pos == square);
         match occupant {
             Some(p) => {
-                hits.pharaohs.push((rect, p));
-                draw_marble(buf, rect, marble(game, p), stone);
                 if let Some((team, _)) = game.state.attacker(p) {
                     put(buf, rect.right() - 1, rect.y, "L", Style::new().fg(cat(team)).bg(DISC).add_modifier(Modifier::BOLD));
                 }
-                if choosable.contains(&p) {
-                    frame(buf, rect, if chosen == Some(p) { AMBER } else { INCISED });
-                }
             }
-            None if square == SQUARES => {
-                put(buf, mid_x, mid_y, "☥", Style::new().fg(PICKED).bg(stone).add_modifier(Modifier::BOLD));
-            }
-            None if square == 1 => put(buf, mid_x, mid_y, "≈≈", Style::new().fg(INCISED).bg(stone)),
-            None if square % 10 == 0 => {
-                put(buf, mid_x, mid_y, &format!("{square:>2}"), Style::new().fg(INCISED).bg(stone));
-            }
+            None if square == SQUARES => ink(buf, x, y, "☥", PICKED, true),
+            None if square == 1 => ink(buf, x, y, "≈≈", INCISED, false),
+            None if square.is_multiple_of(10) => ink(buf, x, y, &format!("{square:>2}"), INCISED, false),
             None => {}
         }
     }
@@ -154,43 +181,6 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     let scales = ornament::dim(INCISED, DISC, 0.35);
     let lattice = |x: i32, y: i32| (x + y) % 4 == 0 || (x - y).rem_euclid(4) == 0;
     ornament::rim(buf, Rect::new(bx, by, bw, bh), scales, 4, lattice, lattice);
-}
-
-/// Thin bars down both sides of a square.
-fn frame(buf: &mut Buffer, rect: Rect, colour: Color) {
-    for y in rect.y..rect.bottom() {
-        if let Some(cell) = buf.cell_mut((rect.x, y)) {
-            cell.set_char('▏').set_fg(colour);
-        }
-        if let Some(cell) = buf.cell_mut((rect.right() - 1, y)) {
-            cell.set_char('▕').set_fg(colour);
-        }
-    }
-}
-
-/// A marble, round, in the middle of its square.
-fn draw_marble(buf: &mut Buffer, rect: Rect, colour: Color, stone: Color) {
-    let (cw, ch) = (rect.width, rect.height);
-    if ch == 1 {
-        put(buf, rect.x + cw / 2 - 1, rect.y, "●", Style::new().fg(colour).bg(stone));
-        return;
-    }
-    let w = cw - 2;
-    let x = rect.x + 1;
-    for row in 0..ch {
-        let top = 2 * row;
-        let upper = top >= 1 && top <= 2 * ch - 2;
-        let lower = top + 1 <= 2 * ch - 2;
-        let glyph = match (upper, lower) {
-            (true, true) => "█",
-            (false, true) => "▄",
-            (true, false) => "▀",
-            _ => continue,
-        };
-        for dx in 0..w {
-            put(buf, x + dx, rect.y + row, glyph, Style::new().fg(colour).bg(stone));
-        }
-    }
 }
 
 /// Below the board: what is asked now, the hand, and buttons.

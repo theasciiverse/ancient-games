@@ -8,22 +8,26 @@ use crate::rules::{Outcome, Rules, Side, fr};
 use ancient_core::ornament;
 use ancient_core::draw::{AMBER, BG, DIM, TEXT, fill, put, wrap};
 use ancient_core::player::Player;
+use ancient_core::look::{Material, Pix, Shape, ink, mid};
+use ancient_core::motion::{self, Motion, Token};
 use ancient_core::shell::{self, Help, Menu};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
 const CLOTH: Color = Color::Rgb(214, 196, 158);
-const CLOTH_LIT: Color = Color::Rgb(236, 220, 180);
 const RULE: Color = Color::Rgb(150, 126, 88);
 const PICKED: Color = Color::Rgb(240, 196, 100);
 const RED: Color = Color::Rgb(176, 30, 22);
 const INK: Color = Color::Rgb(22, 18, 16);
 const MARK: Color = Color::Rgb(30, 110, 60);
+const CURSOR: Color = Color::Rgb(24, 64, 170);
+const PALE: Color = Color::Rgb(250, 238, 214);
 
 #[derive(Default, Clone)]
 pub struct Hits {
     pub squares: Vec<(Rect, usize)>,
+    motion: Motion,
 }
 
 const PANEL: u16 = 36;
@@ -58,92 +62,89 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     // Rank 8 at the top: Red plays up the screen.
     let cell = |sq: usize| {
         let (f, r) = fr(sq);
-        Rect::new(bx + f as u16 * cw, by + (7 - r) as u16 * ch, cw + 1, ch + 1)
+        Rect::new(bx + f as u16 * cw, by + (7 - r) as u16 * ch, cw, ch)
+    };
+    // The cell a man stands on: the middle of its square.
+    let stand = |sq: usize| (cell(sq).x + cw / 2, cell(sq).y + ch / 2);
+    let px = |sq: usize| {
+        let (x, y) = mid(stand(sq).0, stand(sq).1);
+        // Half a pixel down, between the ruled lines.
+        (x, if ch.is_multiple_of(2) { y - 0.5 } else { y + 0.5 })
     };
     // On a larger terminal the cloth has a hem, which carries the
     // ornament; the coordinates go outside it.
     let hem = ornament::roomy(area) && by > area.y && by + bh + 1 < area.bottom() && bx >= area.x + 4;
     let (lx, ly) = if hem { (bx - 4, by + bh + 1) } else { (bx.saturating_sub(2), by + bh) };
+    let mut pix = Pix::new(area);
+    let cloth = Rect::new(bx, by, bw, bh);
     if hem {
-        fill(buf, Rect::new(bx - 2, by - 1, bw + 4, bh + 2), CLOTH);
+        pix.board(Rect::new(bx - 2, by - 1, bw + 4, bh + 2), Material::Cloth, CLOTH);
     }
-    fill(buf, Rect::new(bx, by, bw, bh), CLOTH);
+    pix.surface(cloth, Material::Cloth, CLOTH);
+    let reach = ((cw - 1) as f32 / 2.0).min(ch as f32 - 0.5).max(1.0) * 0.94;
+    let mut men = Vec::new();
     for sq in 0..64 {
         let rect = cell(sq);
-        hits.squares.push((Rect::new(rect.x + 1, rect.y + 1, cw - 1, ch.max(1)), sq));
-        let lit = targets.contains(&sq);
-        let back = if game.selected == Some(sq) {
-            PICKED
-        } else if lit {
-            CLOTH_LIT
-        } else {
-            CLOTH
-        };
-        fill(buf, Rect::new(rect.x + 1, rect.y + 1, cw - 1, ch.saturating_sub(1).max(1)), back);
-        let mid_x = rect.x + cw / 2;
-        let mid_y = rect.y + ch.div_ceil(2);
-        match p.board[sq] {
-            Some(m) => {
-                let fg = if lit { MARK } else { colour(m.side) };
-                put(buf, mid_x, mid_y, &m.kind.letter().to_string(), Style::new().fg(fg).bg(back).add_modifier(Modifier::BOLD));
-            }
-            None if lit => put(buf, mid_x, mid_y, "◆", Style::new().fg(MARK).bg(back)),
-            None => {}
+        hits.squares.push((rect, sq));
+        if game.selected == Some(sq) {
+            pix.wash(rect, PICKED, 0.95);
+        } else if targets.contains(&sq) {
+            pix.wash(rect, MARK, 0.35);
+        }
+        if let Some(m) = p.board[sq] {
+            let kind = m.kind.letter() as u32 * 2 + (m.side == Side::Black) as u32;
+            men.push(Token { place: sq as u32, kind, at: px(sq) });
         }
     }
-    // The rules of the cloth.
-    let rule = Style::new().fg(RULE).bg(CLOTH);
-    if ch > 1 {
-        for i in 0..=8u16 {
-            let y = by + i * ch;
-            for x in bx..bx + bw {
-                put(buf, x, y, "─", rule);
-            }
-            let x = bx + i * cw;
-            for y in by..by + bh {
-                put(buf, x, y, "│", rule);
-            }
-        }
-        for i in 0..=8u16 {
-            for j in 0..=8u16 {
-                let glyph = match (i, j) {
-                    (0, 0) => "┌",
-                    (8, 0) => "┐",
-                    (0, 8) => "└",
-                    (8, 8) => "┘",
-                    (_, 0) => "┬",
-                    (_, 8) => "┴",
-                    (0, _) => "├",
-                    (8, _) => "┤",
-                    _ => "┼",
-                };
-                put(buf, bx + i * cw, by + j * ch, glyph, rule);
-            }
-        }
-    }
-    // Where the last move went.
+    // Where the last move came from and went.
     if let Some(mv) = game.last
         && game.selected.is_none()
     {
-        let r = cell(mv.to as usize);
-        let style = Style::new().fg(MARK).bg(CLOTH);
-        let (left, right) = beside(r, cw);
-        put(buf, left, r.y + ch.div_ceil(2), "·", style);
-        put(buf, right, r.y + ch.div_ceil(2), "·", style);
-        let f = cell(mv.from as usize);
-        put(buf, f.x + cw / 2, f.y + ch.div_ceil(2), "·", style);
+        pix.wash(cell(mv.from as usize), PICKED, 0.4);
+        pix.wash(cell(mv.to as usize), PICKED, 0.85);
+    }
+    // The rules of the cloth.
+    let (l, t) = (bx as f32 + 0.5, by as f32 * 2.0 + 1.0);
+    let (r, b) = (l + 8.0 * cw as f32, t + 16.0 * ch as f32);
+    for i in 0..=8u16 {
+        let (x, y) = (l + (i * cw) as f32, t + (i * ch) as f32 * 2.0);
+        if ch > 1 || i % 8 == 0 {
+            pix.rule((l, y), (r, y), RULE, 0.9);
+            pix.stroke((x, t - 0.5), (x, b - 0.5), 1.0, RULE, 0.9);
+        }
     }
     if game.human_to_move() {
-        let r = cell(game.cursor);
-        let style = Style::new().fg(Color::Rgb(24, 64, 170)).bg(CLOTH).add_modifier(Modifier::BOLD);
-        let (left, right) = beside(r, cw);
-        put(buf, left, r.y + ch.div_ceil(2), "[", style);
-        put(buf, right, r.y + ch.div_ceil(2), "]", style);
+        let c = cell(game.cursor);
+        pix.frame(Rect { width: c.width + 1, ..c }, CURSOR, 1.0);
+    }
+    let drawn = hits.motion.frame(motion::layout(cloth, game.rules.id), &men);
+    for m in &drawn {
+        let side = if m.kind.is_multiple_of(2) { Side::Red } else { Side::Black };
+        // The shah a little larger than the rest, the baidaq smaller.
+        let k = match char::from_u32(m.kind / 2) {
+            Some('P') => 0.86,
+            Some('K') => 1.06,
+            _ => 1.0,
+        };
+        pix.piece(Shape::Disc, m.at, reach * k, colour(side), m.lift, m.alpha);
+    }
+    pix.blit(buf);
+    // The letters go with the men.
+    for m in &drawn {
+        if m.alpha > 0.5 && m.at.0 >= 0.0 && m.at.1 >= 0.0 {
+            let letter = char::from_u32(m.kind / 2).unwrap_or('?').to_string();
+            ink(buf, m.at.0 as u16, (m.at.1 / 2.0) as u16, &letter, PALE, true);
+        }
+    }
+    for &sq in &targets {
+        if p.board[sq].is_none() {
+            ink(buf, stand(sq).0, stand(sq).1, "◆", MARK, false);
+        }
     }
     let label = Style::new().fg(DIM).bg(BG);
     for i in 0..8u16 {
         put(buf, bx + i * cw + cw / 2, ly, &((b'a' + i as u8) as char).to_string(), label);
-        put(buf, lx, by + (7 - i) * ch + ch.div_ceil(2), &format!("{}", i + 1), label);
+        put(buf, lx, by + (7 - i) * ch + ch / 2, &format!("{}", i + 1), label);
     }
     draw_panel(buf, Rect::new(bx + bw + 3, by, PANEL, bh.max(20)), game);
     if hem {
@@ -163,13 +164,6 @@ fn draw_hem(buf: &mut Buffer, hem: Rect) {
     };
     let down = |x: i32, y: i32| x % 2 == (y % 4) / 2;
     ornament::rim(buf, hem, terracotta, 8, zigzag, down);
-}
-
-/// The columns either side of a square's man for a mark or the cursor:
-/// the square's edges, or close to the man in a wide square.
-fn beside(r: Rect, cw: u16) -> (u16, u16) {
-    let mid = r.x + cw / 2;
-    if cw > 7 { (mid - 2, mid + 2) } else { (r.x + 1, r.x + cw - 1) }
 }
 
 fn draw_panel(buf: &mut Buffer, panel: Rect, game: &Game) {

@@ -7,6 +7,8 @@ use crate::rules::{Layout, Rules, Side};
 use ancient_core::ornament;
 use ancient_core::draw::{AMBER, BG, DIM, TEXT, fill, put, wrap};
 use ancient_core::player::Player;
+use ancient_core::look::{Material, Pix, Shape, ink, pips, shade};
+use ancient_core::motion::{self, Motion, Token};
 use ancient_core::shell::{self, Help, Menu};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -26,6 +28,7 @@ const MARK: Color = Color::Rgb(255, 214, 90);
 #[derive(Default, Clone)]
 pub struct Hits {
     pub spots: Vec<(Rect, u8)>,
+    motion: Motion,
 }
 
 impl Hits {
@@ -54,8 +57,7 @@ impl Hits {
 const PANEL: u16 = 34;
 
 /// The scale of the board: 1 on the screen the game is made for, larger
-/// on a larger one. A point is `2s + 2` columns wide, and a row of points
-/// `5s` rows deep (`3s` on the three-row board).
+/// on a larger one. A point is `2s + 2` columns wide.
 fn scale(area: Rect, three: bool) -> u16 {
     let by_height = if three { area.height.saturating_sub(12) / 9 } else { area.height.saturating_sub(13) / 10 };
     let by_width = area.width.saturating_sub(66) / 24;
@@ -79,14 +81,26 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     // the three-row board carries the middle row's numbers.
     let s = scale(area, three);
     let col = 2 * s + 2;
-    let (rows, stack, sep) = if three { (3u16, 3 * s, 1u16) } else { (2, 5 * s, 3) };
+    let (rows, sep) = if three { (3u16, 1u16) } else { (2, 3) };
+    // A row of points is as deep as the height allows, up to what makes
+    // the men round.
+    let room = area.height.saturating_sub(8 + (rows - 1) * sep) / rows;
+    let stack = if three { room.clamp(3, 6 * s) } else { room.clamp(5, 8 * s) };
+    // A man's reach in pixels, how far apart they lie on a point, and how
+    // many of them it shows.
+    let least = if three { 3.0 } else { 5.0 };
+    let reach = col as f32 / 2.0 - 0.3;
+    let pitch = (reach * 1.9).min(stack as f32 * 2.0 / least);
+    let cap = (stack as f32 * 2.0 / pitch + 0.01) as u16;
     let bw = 12 * col + 3 + 2;
     let bh = rows * stack + (rows - 1) * sep + 2;
     let total = bw + 3 + PANEL;
     let bx = area.x + area.width.saturating_sub(total) / 2;
     let by = area.y + area.height.saturating_sub(bh + 8) / 2 + 3;
-    fill(buf, Rect::new(bx, by, bw, bh), FRAME);
-    fill(buf, Rect::new(bx + 1, by + 1, bw - 2, bh - 2), FIELD);
+    let board = Rect::new(bx, by, bw, bh);
+    let mut pix = Pix::new(area);
+    pix.board(board, Material::Wood, FRAME);
+    pix.surface(Rect::new(bx + 1, by + 1, bw - 2, bh - 2), Material::Wood, FIELD);
     let shown = game.shown();
     let lit = game.lit();
     let lit_spots: Vec<u8> = lit.iter().map(|&s| game.spot(s)).collect();
@@ -117,75 +131,70 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     };
     // The bar between the halves.
     let bar_x = bx + 1 + 6 * col;
-    for y in by + 1..by + bh - 1 {
-        put(buf, bar_x, y, "   ", Style::new().bg(FRAME));
-    }
+    pix.surface(Rect::new(bar_x, by + 1, 3, bh - 2), Material::Wood, FRAME);
+    // Where the last move went, once it is over.
+    let last: Vec<u8> = match &game.last {
+        Some((side, mv)) if !game.choosing() => {
+            mv.hops.iter().filter(|h| h.to != rules.off()).map(|h| rules.point(*side, h.to)).collect()
+        }
+        _ => Vec::new(),
+    };
+    // The middle of man `k` on a point, from its base.
+    let man_at = |p: u8, k: u16| {
+        let (x, y0, down) = place(p);
+        let along = pitch * (k as f32 + 0.5);
+        let y = if down { y0 as f32 * 2.0 + along } else { (y0 + stack) as f32 * 2.0 - along };
+        (x as f32 + s as f32 + 0.5, y)
+    };
+    let count_of = |p: u8| {
+        let men = [shown.on_point(rules, Side::White, p), shown.on_point(rules, Side::Black, p)];
+        (if men[0] > 0 { Side::White } else { Side::Black }, men[0].max(men[1]) as u16)
+    };
+    let mut men = Vec::new();
     for p in 1..=rules.len {
         let (x, y0, down) = place(p);
         let colour = if p % 2 == 0 { POINT_A } else { POINT_B };
-        // The row of position k from the base of the point.
-        let at = |k: u16| if down { y0 + k } else { y0 + stack - 1 - k };
-        // The middle column of the point.
-        let cx = x + s;
-        // The point itself, a narrowing wedge.
-        for k in 0..stack {
-            let tip = k + 1 == stack;
-            let style = Style::new().fg(colour).bg(FIELD);
-            match (tip, down) {
-                (false, _) if s == 1 => put(buf, x, at(k), "▐█▌ ", style),
-                (false, _) => {
-                    // A triangle, in half columns: as wide as the point at
-                    // the base, narrowing evenly to the tip, about the
-                    // middle of column `cx`.
-                    let wide = 2 * s + 1;
-                    let half = (wide * (stack - k)).div_ceil(stack);
-                    let (from, to) = (2 * cx + 1 - half, 2 * cx + 1 + half);
-                    for c in from / 2..to.div_ceil(2) {
-                        let glyph = match (2 * c >= from, 2 * c + 1 < to) {
-                            (true, true) => "█",
-                            (true, false) => "▌",
-                            (false, true) => "▐",
-                            (false, false) => " ",
-                        };
-                        put(buf, c, at(k), glyph, style);
-                    }
-                }
-                (true, true) => put(buf, cx, at(k), "▾", style),
-                (true, false) => put(buf, cx, at(k), "▴", style),
-            }
+        let (base, tip) = (y0 as f32 * 2.0, (y0 + stack) as f32 * 2.0);
+        let (base, tip) = if down { (base, tip - 0.5) } else { (tip, base + 0.5) };
+        pix.wedge((x as f32 + s as f32 + 0.5, base), reach + 0.2, tip, colour);
+        let (side, count) = count_of(p);
+        for k in 0..count.min(cap) {
+            men.push(Token { place: p as u32 * 32 + k as u32, kind: side.index() as u32, at: man_at(p, k) });
         }
-        let men = [shown.on_point(rules, Side::White, p), shown.on_point(rules, Side::Black, p)];
-        let side = if men[0] > 0 { Some(Side::White) } else if men[1] > 0 { Some(Side::Black) } else { None };
-        let count = men[0].max(men[1]) as u16;
-        let picked = selected == Some(p);
-        for k in 0..count.min(stack) {
-            let last = k + 1 == stack.min(count);
-            let fg = man_colour(side.unwrap());
-            let bg = if picked && last { PICKED } else { colour };
-            let style = Style::new().fg(fg).bg(bg).add_modifier(Modifier::BOLD);
-            if k + 1 == stack && count > stack {
-                put(buf, cx, at(k), &format!("{:>2}", count), style);
-            } else if s == 1 {
-                put(buf, cx, at(k), "●", style);
-            } else {
-                // A man seen from the side, a row of a stack.
-                let man = "▀".repeat(2 * s as usize - 1);
-                let fg = if picked && last { PICKED } else { fg };
-                put(buf, cx + 1 - s, at(k), &man, style.fg(fg));
-            }
+        hits.spots.push((Rect::new(x, y0, col, stack), p));
+    }
+    for m in hits.motion.frame(motion::layout(board, rules.id), &men) {
+        pix.piece(Shape::Disc, m.at, reach, man_colour(Side::BOTH[m.kind as usize]), m.lift, m.alpha);
+    }
+    for p in 1..=rules.len {
+        let (_, count) = count_of(p);
+        let top = man_at(p, count.min(cap).max(1) - 1);
+        if selected == Some(p) {
+            pix.ring(top, reach + 0.1, 1.2, PICKED, 1.0);
+        } else if last.contains(&p) && count > 0 {
+            pix.ring(top, reach + 0.1, 0.9, PICKED, 0.7);
+        }
+    }
+    pix.blit(buf);
+    for p in 1..=rules.len {
+        let (x, y0, down) = place(p);
+        let cx = x + s;
+        let (side, count) = count_of(p);
+        let row = |k: u16| ((man_at(p, k).1 / 2.0) as u16).clamp(y0, y0 + stack - 1);
+        if count > cap {
+            let fg = if side == Side::White { BLACK } else { WHITE };
+            ink(buf, cx, row(cap - 1), &format!("{count}"), fg, true);
         }
         if lit_spots.contains(&p) {
-            let style = Style::new().fg(MARK).bg(FIELD).add_modifier(Modifier::BOLD);
             if count == 0 || game.selected.is_some() {
-                put(buf, cx, at(count.min(stack - 1)), "◆", style);
+                ink(buf, cx, row(count.min(cap - 1)), "◆", MARK, true);
             } else {
-                put(buf, x, at(0), "▸", style);
+                ink(buf, x, row(0), "▸", MARK, true);
             }
         }
         let label_y = if down { y0 - 1 } else { y0 + stack };
-        let label_bg = if label_y == by || label_y == by + bh - 1 { FRAME } else { FIELD };
-        put(buf, cx, label_y, &format!("{p:<2}"), Style::new().fg(DIM).bg(label_bg));
-        hits.spots.push((Rect::new(x, y0, col, stack), p));
+        let on_frame = label_y == by || label_y == by + bh - 1;
+        ink(buf, cx, label_y, &p.to_string(), if on_frame { Color::Rgb(190, 164, 130) } else { FRAME }, false);
     }
 
     // The hand, above the board, and the men off, below it.
@@ -263,10 +272,6 @@ fn compass(x: i32, y: i32) -> bool {
             })
 }
 
-fn die_face(d: u8) -> &'static str {
-    ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"][(d.clamp(1, 6) - 1) as usize]
-}
-
 fn draw_panel(buf: &mut Buffer, panel: Rect, game: &Game) {
     let mut y = panel.y;
     let x = panel.x;
@@ -301,24 +306,26 @@ fn draw_panel(buf: &mut Buffer, panel: Rect, game: &Game) {
     // The dice: used ones dimmed.
     let showing = !matches!(game.phase, Phase::ToThrow | Phase::Over { .. });
     if showing {
-        let left = game.dice_left();
-        let mut pool = left.clone();
-        let mut dx = x;
-        for &d in &game.dice {
+        let throwing = matches!(game.phase, Phase::Throwing { .. });
+        let mut pool = game.dice_left();
+        let mut pix = Pix::new(buf.area);
+        let mut faces = Vec::new();
+        for (i, &d) in game.dice.iter().enumerate() {
             let unused = pool.iter().position(|&q| q == d).map(|i| pool.remove(i)).is_some();
-            let style = if matches!(game.phase, Phase::Throwing { .. }) {
-                Style::new().fg(DIM).bg(BG)
-            } else if unused {
-                Style::new().fg(TEXT).bg(BG).add_modifier(Modifier::BOLD)
+            let face = Rect::new(x + i as u16 * 9, y, 7, 3);
+            pix.die(face, if unused || throwing { WHITE } else { shade(WHITE, -0.62) });
+            faces.push((face, d));
+        }
+        pix.blit(buf);
+        for (face, d) in faces {
+            if throwing {
+                ink(buf, face.x + 3, y + 1, "?", FRAME, true);
             } else {
-                Style::new().fg(DIM).bg(BG)
-            };
-            let face = if matches!(game.phase, Phase::Throwing { .. }) { "?".to_string() } else { format!("{} {d}", die_face(d)) };
-            put(buf, dx, y, &face, style);
-            dx += 5;
+                pips(buf, face, d, BLACK);
+            }
         }
     }
-    y += 2;
+    y += 4;
     for line in wrap(&game.message, panel.width as usize) {
         put(buf, x, y, &line, Style::new().fg(TEXT).bg(BG));
         y += 1;

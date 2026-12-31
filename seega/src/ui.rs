@@ -4,8 +4,9 @@
 
 use crate::app::{Game, Phase};
 use crate::rules::{Move, Outcome, QUIET, Rules, Side, Stage};
-use ancient_core::draw::{AMBER, BG, DIM, TEXT, disc, fill, put, wrap};
-use ancient_core::ornament;
+use ancient_core::draw::{AMBER, BG, DIM, TEXT, fill, put, wrap};
+use ancient_core::look::{Material, Pix, Shape, around, ink, mid};
+use ancient_core::motion::{self, Motion, Token};
 use ancient_core::player::Player;
 use ancient_core::shell::{self, Help, Menu};
 use ratatui::buffer::Buffer;
@@ -17,13 +18,13 @@ const HOLE: Color = Color::Rgb(92, 68, 42);
 const STONE: Color = Color::Rgb(205, 200, 188);
 const BRICK: Color = Color::Rgb(178, 52, 34);
 const MARK: Color = Color::Rgb(255, 214, 90);
-const PICKED: Color = Color::Rgb(112, 86, 50);
-const LIT: Color = Color::Rgb(176, 144, 96);
+const INK: Color = Color::Rgb(20, 14, 10);
 
 /// Where each hole was drawn, for mouse clicks.
 #[derive(Default, Clone)]
 pub struct Hits {
     pub points: Vec<(Rect, usize)>,
+    motion: Motion,
 }
 
 fn colour(side: Side) -> Color {
@@ -35,16 +36,13 @@ fn colour(side: Side) -> Color {
 
 const PANEL: u16 = 36;
 
-/// The scale of the board: 1 on the screen the game is made for (holes a
-/// glyph each, four columns and two rows apart), on a larger one holes
-/// drawn as discs `2s + 1` wide, `4s` columns and `2s` rows apart.
-fn scale(area: Rect, n: u16) -> u16 {
-    if !ornament::roomy(area) {
-        return 1;
-    }
-    let by_height = area.height.saturating_sub(3) / (2 * n);
-    let by_width = area.width.saturating_sub(PANEL + 8) / (4 * n);
-    by_height.min(by_width).clamp(1, 4)
+/// Columns and rows from one hole to the next, `n` a side: as far apart as
+/// fit beside the panel, twice as many columns as rows.
+fn spacing(area: Rect, n: u16) -> (u16, u16) {
+    let by_height = area.height.saturating_sub(4) / n;
+    let by_width = area.width.saturating_sub(PANEL + 8) / n / 2;
+    let s = by_height.min(by_width).clamp(2, 8);
+    (2 * s, s)
 }
 
 pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
@@ -52,19 +50,19 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     hits.points.clear();
     let rules = &game.rules;
     let n = rules.size as u16;
-    let s = scale(area, n);
-    let (sx, sy) = (4 * s, 2 * s);
-    // A hole's reach from its middle: columns and rows.
-    // A disc's reach: most of the room between holes (4s by 2s), with a
-    // column free on each side for the brackets.
-    let (hw, hh) = if s > 1 { ((8 * s + 2) / 5, 3 * s / 4) } else { (0, 0) };
+    let (sx, sy) = spacing(area, n);
+    // A kelb's reach, and the earth round the outer holes.
+    let reach = sy as f32 * 0.72;
+    let (hw, hh) = (reach as u16, (reach / 2.0) as u16);
     let bw = (n - 1) * sx + 2 * hw + 7;
     let bh = (n - 1) * sy + 2 * hh + 3;
     let panel_w = PANEL;
     let total = bw + 3 + panel_w;
     let bx = area.x + area.width.saturating_sub(total) / 2 + 2;
     let by = area.y + area.height.saturating_sub(bh + 1) / 2 + 1;
-    fill(buf, Rect::new(bx, by, bw, bh), EARTH);
+    let earth = Rect::new(bx, by, bw, bh);
+    let mut pix = Pix::new(area);
+    pix.board(earth, Material::Sand, EARTH);
     let at = |p: usize| {
         let (r, c) = rules.rc(p);
         (bx + 3 + hw + c as u16 * sx, by + 1 + hh + r as u16 * sy)
@@ -86,44 +84,25 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
         Some(s) if lit.contains(&game.cursor) => game.position.takes(rules, s, game.cursor),
         _ => Vec::new(),
     };
+    let px = |p: usize| mid(at(p).0, at(p).1);
+    let mut kelbs = Vec::new();
     for p in 0..rules.len() {
         let (x, y) = at(p);
-        hits.points.push((Rect::new(x - hw - 1, y - hh, 2 * hw + 3, 2 * hh + 1), p));
-        let bg = if game.selected == Some(p) {
-            PICKED
+        hits.points.push((around(x, y, reach), p));
+        pix.hollow(px(p), reach * 0.95, HOLE);
+        if p == rules.centre() {
+            // The middle hole, left empty at first: a ring round it.
+            pix.ring(px(p), reach + 0.5, 0.8, HOLE, 0.9);
+        }
+        if let Some(side) = game.position.at[p] {
+            kelbs.push(Token { place: p as u32, kind: side.index() as u32, at: px(p) });
+        }
+        if game.selected == Some(p) {
+            pix.ring(px(p), reach + 0.7, 1.4, MARK, 1.0);
+        } else if doomed.contains(&p) {
+            pix.ring(px(p), reach + 0.7, 1.4, BRICK, 1.0);
         } else if lit.contains(&p) && game.position.at[p].is_some() {
-            LIT
-        } else {
-            EARTH
-        };
-        let (glyph, style) = match game.position.at[p] {
-            Some(_) if doomed.contains(&p) => ("✕", Style::new().fg(MARK).bg(bg)),
-            Some(side) => ("●", Style::new().fg(colour(side)).bg(bg)),
-            None if lit.contains(&p) => ("◆", Style::new().fg(MARK).bg(bg)),
-            None if game.emptied.contains(&p) => ("·", Style::new().fg(MARK).bg(bg)),
-            None if p == rules.centre() => ("◯", Style::new().fg(HOLE).bg(bg)),
-            None => ("●", Style::new().fg(HOLE).bg(bg)),
-        };
-        if s > 1 {
-            // A hole in the earth, a disc: the kelb in it fills it.
-            let fill_colour = match game.position.at[p] {
-                Some(side) if !doomed.contains(&p) => colour(side),
-                _ => HOLE,
-            };
-            fill(buf, Rect::new(x - hw - 1, y - hh, 2 * hw + 3, 2 * hh + 1), bg);
-            disc(buf, x, y, hw as f32 + 0.4, hh as f32 + 0.4, fill_colour);
-            let mark = match game.position.at[p] {
-                Some(_) if doomed.contains(&p) => Some(("✕", MARK)),
-                None if lit.contains(&p) => Some(("◆", MARK)),
-                None if game.emptied.contains(&p) => Some(("·", MARK)),
-                None if p == rules.centre() => Some(("◯", EARTH)),
-                _ => None,
-            };
-            if let Some((glyph, fg)) = mark {
-                put(buf, x, y, glyph, Style::new().fg(fg).bg(fill_colour).add_modifier(Modifier::BOLD));
-            }
-        } else {
-            put(buf, x, y, glyph, style.add_modifier(Modifier::BOLD));
+            pix.ring(px(p), reach + 0.7, 1.1, MARK, 0.6);
         }
     }
     // Where the last kelb went.
@@ -134,15 +113,23 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     if let Some(to) = last_to
         && game.selected.is_none()
     {
-        let (x, y) = at(to);
-        put(buf, x - hw - 1, y, "·", Style::new().fg(TEXT).bg(EARTH));
-        put(buf, x + hw + 1, y, "·", Style::new().fg(TEXT).bg(EARTH));
+        pix.ring(px(to), reach + 0.7, 1.0, MARK, 0.8);
+    }
+    for m in hits.motion.frame(motion::layout(earth, game.rules.id), &kelbs) {
+        pix.piece(Shape::Stone, m.at, reach * 0.92, colour(Side::BOTH[m.kind as usize]), m.lift, m.alpha);
     }
     if game.human_to_move() {
-        let (x, y) = at(game.cursor);
-        let style = Style::new().fg(AMBER).bg(EARTH).add_modifier(Modifier::BOLD);
-        put(buf, x - hw - 1, y, "[", style);
-        put(buf, x + hw + 1, y, "]", style);
+        pix.aim(px(game.cursor), reach);
+    }
+    pix.blit(buf);
+    for p in 0..rules.len() {
+        let (x, y) = at(p);
+        match game.position.at[p] {
+            Some(_) if doomed.contains(&p) => ink(buf, x, y, "✕", INK, true),
+            None if lit.contains(&p) => ink(buf, x, y, "◆", MARK, true),
+            None if game.emptied.contains(&p) => ink(buf, x, y, "×", MARK, true),
+            _ => {}
+        }
     }
 
     draw_panel(buf, Rect::new(bx + bw + 3, by, panel_w, bh.max(17)), game);

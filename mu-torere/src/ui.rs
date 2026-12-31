@@ -6,17 +6,20 @@
 use crate::app::{Game, Phase, name};
 use crate::rules::{CENTRE, POINTS, Rules, Side};
 use ancient_core::draw::{AMBER, BG, DIM, TEXT, fill, put, wrap};
+use ancient_core::look::{Material, Pix, Shape, around, mid};
+use ancient_core::motion::{self, Motion, Token};
 use ancient_core::player::Player;
 use ancient_core::shell::{self, Help, Menu};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
-const WOOD: Color = Color::Rgb(58, 36, 22);
+const WOOD: Color = Color::Rgb(92, 58, 34);
 const LINE: Color = Color::Rgb(196, 150, 96);
 const WHITE: Color = Color::Rgb(246, 242, 230);
 const BLACK: Color = Color::Rgb(16, 14, 12);
-const RING: Color = Color::Rgb(120, 92, 60);
+const RING: Color = Color::Rgb(150, 112, 70);
+const HOLLOW: Color = Color::Rgb(44, 26, 15);
 
 /// Where each point was drawn, for mouse clicks.
 #[derive(Default, Clone)]
@@ -24,6 +27,7 @@ pub struct Hits {
     pub points: Vec<(Rect, usize)>,
     /// Where each point was drawn, for the cursor keys.
     pub at: [(i32, i32); POINTS],
+    motion: Motion,
 }
 
 /// Where each point stands on the screen: the kewai on an ellipse twice
@@ -41,135 +45,77 @@ pub fn layout(cx: u16, cy: u16, r: u16) -> [(i32, i32); POINTS] {
     at
 }
 
-/// A line from `a` to `b`, in the glyph nearest its slope on the screen
-/// (a row is about twice as tall as a column is wide).
-fn line(buf: &mut Buffer, a: (i32, i32), b: (i32, i32), style: Style) {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let angle = (2.0 * dy as f64).atan2(dx as f64).to_degrees().rem_euclid(180.0);
-    let glyph = match angle {
-        a if !(28.0..=152.0).contains(&a) => "─",
-        a if (62.0..=118.0).contains(&a) => "│",
-        a if a < 90.0 => "╲",
-        _ => "╱",
-    };
-    // One stroke a row for anything steeper than flat, one a column for
-    // the flat ones.
-    let steps = if glyph == "─" { dx.abs() } else { dy.abs() }.max(1);
-    for i in 1..steps {
-        let t = i as f64 / steps as f64;
-        let x = a.0 + (dx as f64 * t).round() as i32;
-        let y = a.1 + (dy as f64 * t).round() as i32;
-        if x >= 0 && y >= 0 {
-            put(buf, x as u16, y as u16, glyph, style);
-        }
-    }
-}
-
-/// The ring through the kewai, as a dotted oval round `c`.
-fn ring(buf: &mut Buffer, c: (i32, i32), r: u16, style: Style) {
-    let steps = 32 * r as i32;
-    for i in 0..steps {
-        let a = (i as f64 / steps as f64) * std::f64::consts::TAU;
-        let x = c.0 + (2.0 * r as f64 * a.cos()).round() as i32;
-        let y = c.1 + (r as f64 * a.sin()).round() as i32;
-        if x >= 0 && y >= 0 {
-            put(buf, x as u16, y as u16, "·", style);
-        }
-    }
-}
-
-fn man(side: Side) -> Style {
-    let colour = match side {
+fn colour(side: Side) -> Color {
+    match side {
         Side::White => WHITE,
         Side::Black => BLACK,
+    }
+}
+
+/// The size of the board for `area`: the ellipse's height in rows from the
+/// middle, a man's reach in pixels, and the board's width and height, with
+/// room round the ring for the men.
+fn size(area: Rect) -> (u16, f32, u16, u16) {
+    let most = area.height.saturating_sub(8).min(60) / 2;
+    let of = |r: u16| {
+        let reach = (r as f32 * 0.3).clamp(1.5, 6.5);
+        let (across, down) = (reach.ceil() as u16 + 3, (reach / 2.0).ceil() as u16 + 1);
+        (r, reach, 4 * r + 1 + 2 * across, 2 * r + 1 + 2 * down)
     };
-    Style::new().fg(colour).bg(WOOD).add_modifier(Modifier::BOLD)
+    (4..=most.max(4))
+        .rev()
+        .map(of)
+        .find(|&(_, _, w, h)| w + 3 + PANEL <= area.width && h + 2 <= area.height)
+        .unwrap_or(of(4))
 }
 
-/// The board's size for `area`: the ellipse's height, in rows from the
-/// middle.
-fn radius(area: Rect) -> u16 {
-    let r = (area.height.saturating_sub(8) / 2).clamp(4, 30).min(area.width.saturating_sub(46) / 4);
-    // Room for the discs of a large board (see `disc`).
-    if r > 11 { r.min(area.width.saturating_sub(54) / 4).max(11) } else { r }
-}
-
-/// On a large board the men are discs: their size from the middle (0 on
-/// the screen the game is made for, a single glyph), and their half width
-/// on the row `dy` from the middle.
-fn disc(r: u16) -> i32 {
-    (r.saturating_sub(8) as i32 / 6).min(2)
-}
-
-fn half_width(k: i32, dy: i32) -> i32 {
-    (2.0 * ((k * k - dy * dy) as f64 + 0.5).sqrt()).round() as i32
-}
+const PANEL: u16 = 34;
 
 pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     fill(buf, area, BG);
     hits.points.clear();
-    let r = radius(area);
-    let k = disc(r);
-    // The board has room round the ring for the men's discs.
-    let bw = 4 * r + 9 + 4 * k as u16;
-    let bh = 2 * r + 3 + 2 * k as u16;
-    let panel_w = 34u16;
+    let (r, reach, bw, bh) = size(area);
+    let panel_w = PANEL;
     let total = bw + 3 + panel_w;
     let bx = area.x + area.width.saturating_sub(total) / 2;
     let by = area.y + area.height.saturating_sub(bh) / 2;
-    fill(buf, Rect::new(bx, by, bw, bh), WOOD);
+    let wood = Rect::new(bx, by, bw, bh);
+    let mut pix = Pix::new(area);
+    pix.board(wood, Material::Wood, WOOD);
     let at = layout(bx + bw / 2, by + bh / 2, r);
     hits.at = at;
+    let px = |p: usize| mid(at[p].0 as u16, at[p].1 as u16);
 
-    ring(buf, at[CENTRE], r, Style::new().fg(RING).bg(WOOD).add_modifier(Modifier::BOLD));
-    let spoke = Style::new().fg(LINE).bg(WOOD);
-    for &point in at.iter().take(8) {
-        line(buf, at[CENTRE], point, spoke);
+    // The ring through the kewai, and the lines to the pūtahi.
+    pix.oval(px(CENTRE), (2.0 * r as f32, 2.0 * r as f32), 0.9, RING, 0.7);
+    for p in 0..8 {
+        pix.rule(px(CENTRE), px(p), LINE, 0.8);
     }
-
+    if let Some(mv) = &game.last {
+        pix.ring(px(mv.to as usize), reach + 0.9, 1.0, AMBER, 0.45);
+    }
     let movable = game.movable();
-    let lift = Color::Rgb(110, 76, 30);
-    // The disc of size `k` round a point in `colour`.
-    let fill_disc = |buf: &mut Buffer, (x, y): (i32, i32), k: i32, colour: Color| {
-        ancient_core::draw::disc(buf, x as u16, y as u16, half_width(k, 0) as f32 + 0.5, k as f32 + 0.5, colour);
-    };
+    let mut men = Vec::new();
     for p in 0..POINTS {
         let (x, y) = (at[p].0 as u16, at[p].1 as u16);
-        let hw = if k > 0 { half_width(k, 0) as u16 } else { 1 };
-        hits.points.push((Rect::new(x.saturating_sub(hw), y - k as u16, 2 * hw + 1, 2 * k as u16 + 1), p));
-        if k > 0
-            && let Some(side) = game.position.at[p]
-        {
-            if movable.contains(&p) {
-                fill_disc(buf, at[p], k + 1, lift);
+        hits.points.push((around(x, y, reach), p));
+        match game.position.at[p] {
+            Some(side) => {
+                if movable.contains(&p) {
+                    pix.ring(px(p), reach + 0.7, 1.4, AMBER, 0.9);
+                }
+                men.push(Token { place: p as u32, kind: side.index() as u32, at: px(p) });
             }
-            let colour = match side {
-                Side::White => WHITE,
-                Side::Black => BLACK,
-            };
-            fill_disc(buf, at[p], k, colour);
-            continue;
+            None => pix.hollow(px(p), reach * 0.7, HOLLOW),
         }
-        let (glyph, style) = match game.position.at[p] {
-            Some(side) if movable.contains(&p) => ("●", man(side).bg(lift)),
-            Some(side) => ("●", man(side)),
-            None => ("◯", Style::new().fg(LINE).bg(WOOD)),
-        };
-        put(buf, x, y, glyph, style);
     }
-    // Marks beside a point: just outside its man.
-    let side_x = if k > 0 { half_width(k, 0) as u16 + 2 } else { 1 };
-    if let Some(mv) = &game.last {
-        let (x, y) = (at[mv.to as usize].0 as u16, at[mv.to as usize].1 as u16);
-        put(buf, x - side_x, y, "·", Style::new().fg(DIM).bg(WOOD));
-        put(buf, x + side_x, y, "·", Style::new().fg(DIM).bg(WOOD));
+    for m in hits.motion.frame(motion::layout(wood, game.rules.id), &men) {
+        pix.piece(Shape::Stone, m.at, reach, colour(Side::BOTH[m.kind as usize]), m.lift, m.alpha);
     }
     if game.human_to_move() {
-        let (x, y) = (at[game.cursor].0 as u16, at[game.cursor].1 as u16);
-        let style = Style::new().fg(AMBER).bg(WOOD).add_modifier(Modifier::BOLD);
-        put(buf, x - side_x, y, "[", style);
-        put(buf, x + side_x, y, "]", style);
+        pix.aim(px(game.cursor), reach);
     }
+    pix.blit(buf);
 
     draw_panel(buf, Rect::new(bx + bw + 3, by, panel_w, bh.max(16)), game);
 }

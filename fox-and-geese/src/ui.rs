@@ -4,6 +4,8 @@
 
 use crate::app::{Game, Phase};
 use crate::rules::{Point, Rules, SIZE, Side, on_board, points};
+use ancient_core::look::{Material, Pix, Shape, around, ink, margins, mid};
+use ancient_core::motion::{self, Motion, Token};
 use ancient_core::ornament;
 use ancient_core::draw::{AMBER, BG, DIM, TEXT, fill, put, wrap};
 use ancient_core::shell::{self, Help, Menu};
@@ -12,7 +14,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
-const WOOD: Color = Color::Rgb(44, 30, 18);
+const WOOD: Color = Color::Rgb(66, 43, 26);
 const LINE: Color = Color::Rgb(150, 118, 76);
 const GOOSE: Color = Color::Rgb(246, 244, 236);
 const FOX: Color = Color::Rgb(232, 112, 36);
@@ -22,6 +24,7 @@ const BLOOD: Color = Color::Rgb(200, 50, 40);
 #[derive(Default, Clone)]
 pub struct Hits {
     pub points: Vec<(Rect, Point)>,
+    motion: Motion,
 }
 
 /// Rows and columns between points: about twice as wide as tall.
@@ -31,57 +34,43 @@ fn spacing(area: Rect) -> (u16, u16) {
     (sx, sy)
 }
 
-/// The box-drawing junction for an empty point: lines only where the
-/// board's lines run.
-fn junction(p: Point) -> &'static str {
-    let (r, c) = p;
-    let up = r > 0 && on_board((r - 1, c));
-    let down = r + 1 < SIZE && on_board((r + 1, c));
-    let left = c > 0 && on_board((r, c - 1));
-    let right = c + 1 < SIZE && on_board((r, c + 1));
-    match (up, down, left, right) {
-        (true, true, true, true) => "┼",
-        (false, true, true, true) => "┬",
-        (true, false, true, true) => "┴",
-        (true, true, false, true) => "├",
-        (true, true, true, false) => "┤",
-        (false, true, false, true) => "┌",
-        (false, true, true, false) => "┐",
-        (true, false, false, true) => "└",
-        (true, false, true, false) => "┘",
-        _ => "·",
-    }
-}
-
 pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     fill(buf, area, BG);
     hits.points.clear();
     let (sx, sy) = spacing(area);
-    let bw = 6 * sx + 5;
-    let bh = 6 * sy + 3;
     let panel_w = 34u16;
+    // A goose's reach; the fox is half as large again.
+    let (mx, my, reach) = margins(area, 6 * sx, 6 * sy, panel_w + 2, (sx as f32 / 2.0).min(sy as f32) * 0.74);
+    let bw = 6 * sx + 1 + 2 * mx;
+    let bh = 6 * sy + 1 + 2 * my;
     let total = bw + 2 + panel_w;
     let bx = area.x + area.width.saturating_sub(total) / 2;
     let by = area.y + area.height.saturating_sub(bh) / 2;
-    fill(buf, Rect::new(bx, by, bw, bh), WOOD);
-    let at = |p: Point| (bx + 2 + p.1 as u16 * sx, by + 1 + p.0 as u16 * sy);
+    let wood = Rect::new(bx, by, bw, bh);
+    let mut pix = Pix::new(area);
+    pix.board(wood, Material::Wood, WOOD);
+    // The corners outside the cross, which carry the lozenges below.
+    let (w, h) = (2 * sx - 1, 2 * sy);
+    let (right, bottom) = (bx + mx + 4 * sx + mx, by + my + 4 * sy + my);
+    let corners = [(bx, by), (right, by), (bx, bottom), (right, bottom)].map(|(x, y)| Rect::new(x, y, w, h));
+    corners.iter().for_each(|r| pix.flat(*r));
+    let at = |p: Point| (bx + mx + p.1 as u16 * sx, by + my + p.0 as u16 * sy);
+    let px = |p: Point| mid(at(p).0, at(p).1);
+
+    // The fox is larger, on whole pixels so that its face is clear.
+    let fox = (reach * 1.5).floor().max(2.0) + 0.5;
+    let round = |p: Point| if p == game.position.fox { fox } else { reach };
 
     // The lines along the rows and columns.
-    let line = Style::new().fg(LINE).bg(WOOD);
     for p in points() {
-        let (x, y) = at(p);
-        let right = (p.0, p.1 + 1);
-        if p.1 + 1 < SIZE && on_board(right) {
-            for dx in 1..sx {
-                put(buf, x + dx, y, "─", line);
+        for q in [(p.0, p.1 + 1), (p.0 + 1, p.1)] {
+            if q.0 < SIZE && q.1 < SIZE && on_board(q) {
+                pix.rule(px(p), px(q), LINE, 0.8);
             }
         }
-        let down = (p.0 + 1, p.1);
-        if p.0 + 1 < SIZE && on_board(down) {
-            for dy in 1..sy {
-                put(buf, x, y + dy, "│", line);
-            }
-        }
+    }
+    for p in points() {
+        pix.dot(px(p), 0.9, LINE, 1.0);
     }
 
     let targets = game.targets();
@@ -91,36 +80,49 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
         .find(|m| m.to() == game.cursor)
         .map(|m| m.killed())
         .unwrap_or_default();
-
-    for p in points() {
-        let (x, y) = at(p);
-        hits.points.push((Rect::new(x.saturating_sub(1), y, 3, 1), p));
-        let (glyph, style) = if p == game.position.fox {
-            ("◆", Style::new().fg(FOX).bg(WOOD).add_modifier(Modifier::BOLD))
-        } else if game.position.is_goose(p) {
-            let colour = if doomed.contains(&p) { BLOOD } else { GOOSE };
-            ("●", Style::new().fg(colour).bg(WOOD).add_modifier(Modifier::BOLD))
-        } else if targets.iter().any(|m| m.to() == p) {
-            ("◇", Style::new().fg(AMBER).bg(WOOD).add_modifier(Modifier::BOLD))
-        } else {
-            (junction(p), line)
-        };
-        let style = if game.selected == Some(p) { style.bg(Color::Rgb(90, 64, 20)) } else { style };
-        put(buf, x, y, glyph, style);
-    }
     // Where the last move went.
     if let Some(mv) = &game.last
         && game.selected.is_none()
     {
-        let (x, y) = at(mv.to());
-        put(buf, x - 1, y, "·", Style::new().fg(DIM).bg(WOOD));
-        put(buf, x + 1, y, "·", Style::new().fg(DIM).bg(WOOD));
+        pix.ring(px(mv.to()), round(mv.to()) + 0.9, 1.0, AMBER, 0.55);
+    }
+
+    let place = |p: Point| (p.0 * SIZE + p.1) as u32;
+    let mut men = Vec::new();
+    for p in points() {
+        let (x, y) = at(p);
+        hits.points.push((around(x, y, reach), p));
+        if p == game.position.fox {
+            men.push(Token { place: place(p), kind: 1, at: px(p) });
+        } else if game.position.is_goose(p) {
+            men.push(Token { place: place(p), kind: 0, at: px(p) });
+        }
+        if game.selected == Some(p) {
+            pix.ring(px(p), round(p) + 0.7, 1.4, AMBER, 1.0);
+        } else if doomed.contains(&p) {
+            pix.ring(px(p), reach + 0.7, 1.4, BLOOD, 1.0);
+        } else if targets.iter().any(|m| m.to() == p) {
+            pix.ring(px(p), reach * 0.75, 1.2, AMBER, 0.7);
+        }
+    }
+    for m in hits.motion.frame(motion::layout(wood, game.rules.id), &men) {
+        if m.kind == 1 {
+            pix.piece(Shape::Fox, m.at, fox, FOX, m.lift, m.alpha);
+        } else {
+            pix.piece(Shape::Stone, m.at, reach, GOOSE, m.lift, m.alpha);
+        }
     }
     if game.human_to_move() {
-        let (x, y) = at(game.cursor);
-        let style = Style::new().fg(AMBER).bg(WOOD).add_modifier(Modifier::BOLD);
-        put(buf, x - 1, y, "[", style);
-        put(buf, x + 1, y, "]", style);
+        pix.aim(px(game.cursor), round(game.cursor));
+    }
+    pix.blit(buf);
+    for p in points() {
+        let (x, y) = at(p);
+        if doomed.contains(&p) {
+            ink(buf, x, y, "✕", BLOOD, true);
+        } else if targets.iter().any(|m| m.to() == p) {
+            ink(buf, x, y, "◇", AMBER, true);
+        }
     }
 
     draw_panel(buf, Rect::new(bx + bw + 2, by, panel_w, bh), game);
@@ -129,11 +131,8 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     // fox-and-geese boards in a games box probably from Granada, 1525 to
     // 1575 (Victoria and Albert Museum 154-1900). Clear of the lines and
     // of the brackets beside the points.
-    let (w, h) = (2 * sx - 1, 2 * sy);
-    let right = bx + 2 + 4 * sx + 2;
-    let bottom = by + 1 + 4 * sy + 1;
-    for (x, y) in [(bx, by), (right, by), (bx, bottom), (right, bottom)] {
-        draw_lozenge(buf, Rect::new(x, y, w, h));
+    for corner in corners {
+        draw_lozenge(buf, corner);
     }
 }
 

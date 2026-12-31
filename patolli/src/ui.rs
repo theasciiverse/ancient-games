@@ -8,6 +8,8 @@ use crate::rules::{HAND, Kind, OFF, Outcome, RING, Rules, STONES, Side, cell, ki
 use ancient_core::ornament;
 use ancient_core::draw::{AMBER, BG, DIM, TEXT, fill, put, wrap};
 use ancient_core::player::Player;
+use ancient_core::look::{Material, Pix, Shape, ink, middle, shade};
+use ancient_core::motion::{self, Motion, Token};
 use ancient_core::shell::{self, Help, Menu};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -18,6 +20,8 @@ const SQUARE: Color = Color::Rgb(220, 196, 140);
 const MIDDLE: Color = Color::Rgb(150, 104, 62);
 const PINCH: Color = Color::Rgb(40, 32, 26);
 const END: Color = Color::Rgb(236, 214, 162);
+/// Black beans, as Durán has them, light enough for a dark screen.
+const BEAN: Color = Color::Rgb(62, 50, 54);
 const LIT: Color = Color::Rgb(250, 236, 190);
 const MARK: Color = Color::Rgb(20, 90, 60);
 
@@ -33,6 +37,7 @@ pub struct Hits {
     pub cells: Vec<(Rect, (u8, u8))>,
     /// The "bear off" tray.
     pub off: Option<Rect>,
+    motion: Motion,
 }
 
 const PANEL: u16 = 38;
@@ -56,7 +61,13 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     let total = bw + 3 + PANEL;
     let bx = area.x + area.width.saturating_sub(total) / 2;
     let by = area.y + area.height.saturating_sub(bh) / 2;
-    fill(buf, Rect::new(bx, by, bw, bh), MAT);
+    let mat = Rect::new(bx, by, bw, bh);
+    let mut pix = Pix::new(area);
+    pix.board(mat, Material::Cloth, MAT);
+    quarters(mat, (cw, ch)).iter().for_each(|&q| pix.flat(q));
+    let mut stones = Vec::new();
+    let mut words = Vec::new();
+    let reach = (ch as f32 * 0.8).max(1.25);
     let lit = game.lit();
     let last = game.last;
     for sq in 0..RING {
@@ -74,31 +85,47 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
             Kind::Middle => MIDDLE,
             Kind::Pinched => PINCH,
             Kind::End => END,
+            // Every other compartment a little darker, to count them by.
+            Kind::Plain if (r + c) % 2 == 0 => shade(SQUARE, -0.12),
             Kind::Plain => SQUARE,
         };
         if lit.contains(&(r, c)) {
             bg = LIT;
         }
-        fill(buf, face, bg);
+        pix.surface(face, Material::Cloth, bg);
+        if let Some((s, m)) = last
+            && m.to < OFF
+            && p.square(s, m.to, m.dir) == sq
+            && !lit.contains(&(r, c))
+        {
+            pix.wash(face, AMBER, 0.55);
+        }
         let stone = Side::BOTH.into_iter().find(|&s| {
             let d = p.dir[s.index()];
             p.stones[s.index()].iter().any(|&q| q < OFF && p.square(s, q, d) == sq)
         });
         match stone {
-            Some(s) => put(buf, mx, my, "●", Style::new().fg(colour(s)).bg(bg).add_modifier(Modifier::BOLD)),
-            None if lit.contains(&(r, c)) => put(buf, mx, my, "◆", Style::new().fg(MARK).bg(bg)),
+            Some(s) => {
+                let at = middle(face);
+                stones.push(Token { place: sq as u32, kind: s.index() as u32, at });
+                if lit.contains(&(r, c)) {
+                    pix.frame(face, MARK, 0.5);
+                }
+            }
+            None if lit.contains(&(r, c)) => words.push((mx, my, "◆", MARK)),
             None => match k {
-                Kind::Pinched => put(buf, mx - 1, my, "▸◂", Style::new().fg(Color::Rgb(120, 100, 80)).bg(bg)),
-                Kind::End => put(buf, mx, my, "◠", Style::new().fg(Color::Rgb(160, 130, 90)).bg(bg)),
+                Kind::Pinched => words.push((mx - 1, my, "▸◂", Color::Rgb(150, 126, 100))),
+                Kind::End => words.push((mx, my, "◠", Color::Rgb(160, 130, 90))),
                 _ => {}
             },
         }
-        if let Some((s, m)) = last
-            && m.to < OFF
-            && p.square(s, m.to, m.dir) == sq
-        {
-            put(buf, face.x, my, "·", Style::new().fg(MARK).bg(bg));
-        }
+    }
+    for m in hits.motion.frame(motion::layout(mat, game.rules.id), &stones) {
+        pix.piece(Shape::Stone, m.at, reach, colour(Side::BOTH[m.kind as usize]), m.lift, m.alpha);
+    }
+    pix.blit(buf);
+    for (x, y, text, fg) in words {
+        ink(buf, x, y, text, fg, false);
     }
     if game.human() && game.phase == crate::app::Phase::Choosing {
         let (r, c) = game.cursor;
@@ -131,23 +158,28 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     draw_ornament(buf, area, Rect::new(bx, by, bw, bh), (cw, ch));
 }
 
+/// The four quarters of the mat beside the cross: grid rows and columns 0
+/// to 6 and 9 to 15, clear of the arms (7 and 8) and of the cursor beside a
+/// compartment.
+fn quarters(mat: Rect, (cw, ch): (u16, u16)) -> [Rect; 4] {
+    let (near, far) = (7 * cw, 1 + 9 * cw);
+    let left = Rect::new(mat.x, mat.y, near, 1 + 7 * ch);
+    let right = Rect::new(mat.x + far, mat.y, mat.width - far, 1 + 7 * ch);
+    let down = 1 + 9 * ch;
+    [left, right, Rect { y: mat.y + down, ..left }, Rect { y: mat.y + down, ..right }]
+}
+
 /// Ornament after the patolli scene of the Codex Magliabechiano (fol. 60r).
 /// Durán and Sahagún say the board was painted on a mat; in the four
 /// quarters beside the cross, the weave of the mats the players sit on, a
 /// herringbone of short strokes. On a terminal larger than the game is
 /// made for, above the mat, the five gold discs drawn over the board.
-fn draw_ornament(buf: &mut Buffer, area: Rect, mat: Rect, (cw, ch): (u16, u16)) {
+fn draw_ornament(buf: &mut Buffer, area: Rect, mat: Rect, size: (u16, u16)) {
     let reed = ornament::dim(MIDDLE, MAT, 0.55);
     let weave = |x: i32, y: i32| {
         if x % 16 < 8 { (x + y) % 4 == 0 } else { (x - y).rem_euclid(4) == 0 }
     };
-    // Grid rows and columns 0 to 6 and 9 to 15, clear of the arms (7 and
-    // 8) and of the cursor beside a compartment.
-    let (near, far) = (7 * cw, 1 + 9 * cw);
-    let left = Rect::new(mat.x, mat.y, near, 1 + 7 * ch);
-    let right = Rect::new(mat.x + far, mat.y, mat.width - far, 1 + 7 * ch);
-    let down = 1 + 9 * ch;
-    for quarter in [left, right, Rect { y: mat.y + down, ..left }, Rect { y: mat.y + down, ..right }] {
+    for quarter in quarters(mat, size) {
         ornament::paint(buf, quarter, reed, weave);
     }
     if !ornament::roomy(area) || mat.y < area.y + 3 {
@@ -199,13 +231,22 @@ fn draw_panel(buf: &mut Buffer, panel: Rect, game: &Game) {
     y += 2;
     if !matches!(game.phase, Phase::ToThrow) || game.throw > 0 {
         let falling = matches!(game.phase, Phase::Throwing { .. });
-        let beans: String = if falling { "  . . . . .".to_string() } else { game.beans.iter().map(|&b| if b { " ◉" } else { " ●" }).collect() };
-        put(buf, x, y, &format!("Beans:{beans}"), Style::new().fg(TEXT).bg(BG));
+        // Five beans, a white spot cut in one side of each.
+        put(buf, x, y, "Beans:", Style::new().fg(TEXT).bg(BG));
+        let mut pix = Pix::new(buf.area);
+        for (i, &marked) in game.beans.iter().enumerate() {
+            let at = (x as f32 + 9.0 + i as f32 * 5.0, y as f32 * 2.0 + 1.5 + (i % 2) as f32);
+            pix.piece(Shape::Stone, at, 1.9, BEAN, 0.0, 1.0);
+            if marked && !falling {
+                pix.dot(at, 0.95, END, 1.0);
+            }
+        }
+        pix.blit(buf);
         if !falling {
-            put(buf, x + 18, y, &format!("= {}", game.throw), Style::new().fg(AMBER).bg(BG).add_modifier(Modifier::BOLD));
+            put(buf, x + 32, y, &format!("= {}", game.throw), Style::new().fg(AMBER).bg(BG).add_modifier(Modifier::BOLD));
         }
     }
-    y += 2;
+    y += if panel.height > 20 { 3 } else { 2 };
     for line in wrap(&game.message, panel.width as usize).into_iter().take(5) {
         put(buf, x, y, &line, Style::new().fg(TEXT).bg(BG));
         y += 1;

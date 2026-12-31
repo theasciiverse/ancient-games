@@ -6,7 +6,9 @@ use crate::app::{Game, Phase};
 use crate::rules::{
     self, Action, BEAUTY, HORUS, OFF, RE_ATOUM, REBIRTH, Rules, Side, THREE_TRUTHS, Variant, WATER,
 };
-use ancient_core::draw::{AMBER, BG, DIM, TEXT, centre, fill, outline, put};
+use ancient_core::draw::{AMBER, BG, DIM, TEXT, centre, fill, put};
+use ancient_core::look::{Material, Pix, Shape, ink, middle};
+use ancient_core::motion::{self, Motion, Token};
 use ancient_core::ornament;
 use ancient_core::shell::{self, Help, Menu};
 use ancient_core::player::Player;
@@ -19,13 +21,15 @@ const ACACIA: Color = Color::Rgb(196, 158, 104);
 const ACACIA_DARK: Color = Color::Rgb(170, 132, 82);
 const FAIENCE: Color = Color::Rgb(24, 116, 138);
 const IVORY: Color = Color::Rgb(240, 232, 212);
-const EBONY_PIECE: Color = Color::Rgb(30, 22, 18);
+const EBONY_PIECE: Color = Color::Rgb(44, 30, 24);
+const STICK: Color = Color::Rgb(112, 72, 44);
 const WATER_BLUE: Color = Color::Rgb(40, 96, 170);
 
 /// Where things were drawn, for mouse clicks.
 #[derive(Default, Clone)]
 pub struct Hits {
     pub squares: Vec<(Rect, u8)>,
+    motion: Motion,
 }
 
 fn square_size(area: Rect) -> (u16, u16) {
@@ -66,41 +70,74 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     centre(buf, area, top + 1, &format!("{} rules", game.rules.name), Style::new().fg(DIM).bg(BG));
     side_label(buf, bx, board_w, by - 1, game, Side::Black);
 
-    fill(buf, Rect::new(bx, by, board_w, board_h), EBONY);
+    let board = Rect::new(bx, by, board_w, board_h);
+    let mut pix = Pix::new(area);
+    pix.board(board, Material::Wood, EBONY);
+    let house_at = |house: u8| inner(cell_of(bx, by, sw, sh, house));
+    let mut pieces = Vec::new();
     for house in 1..=rules::HOUSES {
-        let cell = cell_of(bx, by, sw, sh, house);
-        draw_house(buf, cell, house, &game.rules);
-        hits.squares.push((cell, house));
+        let cell = house_at(house);
+        pix.tile(cell, Material::Wood, ACACIA);
+        hits.squares.push((cell_of(bx, by, sw, sh, house), house));
         if let Some(side) = game.position.at(house) {
-            draw_piece(buf, cell, side);
+            pieces.push(Token { place: house as u32, kind: side.index() as u32, at: middle(cell) });
         }
     }
-
+    // The moves to choose from and where the chosen one goes, or where the
+    // last one went.
+    let mut target = None;
     match &game.phase {
         Phase::Choosing { moves, selected, .. } => {
             for (i, action) in moves.iter().enumerate() {
                 let Action::Move { from, to } = *action else { continue };
                 let chosen = i == *selected;
-                outline(buf, inner(cell_of(bx, by, sw, sh, from)), if chosen { AMBER } else { ACACIA_DARK }, chosen);
+                pix.wash(house_at(from), AMBER, if chosen { 0.45 } else { 0.12 });
+                pix.frame(house_at(from), AMBER, if chosen { 1.0 } else { 0.45 });
                 if chosen {
-                    if to == OFF {
-                        put(buf, bx + board_w - 6, by + board_h - 1, " off ", Style::new().fg(BG).bg(AMBER));
-                    } else {
-                        let cell = inner(cell_of(bx, by, sw, sh, to));
-                        outline(buf, cell, AMBER, false);
-                        let x = cell.x + cell.width.saturating_sub(4) / 2;
-                        put(buf, x, cell.bottom() - 1, "here", Style::new().fg(AMBER).bg(EBONY));
+                    target = Some(to);
+                    if to != OFF {
+                        pix.frame(house_at(to), AMBER, 1.0);
                     }
                 }
             }
         }
         _ => {
-            if let Some((_, Action::Move { to, .. })) = game.last
-                && to != OFF
-            {
-                outline(buf, inner(cell_of(bx, by, sw, sh, to)), DIM, false);
+            if let Some((_, Action::Move { from, to })) = game.last {
+                if to != OFF {
+                    pix.frame(house_at(to), AMBER, 0.75);
+                }
+                pix.frame(house_at(from), AMBER, 0.25);
             }
         }
+    }
+    // The cones and the spools, as large as a house allows.
+    let reach = ((sw - 1) as f32 / 2.0).min((sh - 1) as f32) * 0.86;
+    for m in hits.motion.frame(motion::layout(board, game.rules.id), &pieces) {
+        let (shape, colour) = if m.kind == Side::White.index() as u32 {
+            (Shape::Cone, IVORY)
+        } else {
+            (Shape::Spool, EBONY_PIECE)
+        };
+        pix.piece(shape, m.at, reach, colour, m.lift, m.alpha);
+    }
+    pix.blit(buf);
+    for house in 1..=rules::HOUSES {
+        let cell = house_at(house);
+        let occupied = game.position.at(house).is_some();
+        // The house's number, small, in the corner: it helps to learn the S.
+        if !occupied || sh > 4 {
+            ink(buf, cell.x, cell.y, &house.to_string(), ACACIA_DARK, false);
+        }
+        if let Some((text, colour)) = mark(&game.rules, house).filter(|_| !occupied) {
+            let x = cell.x + cell.width.saturating_sub(text.chars().count() as u16) / 2;
+            ink(buf, x, cell.y + cell.height / 2, text, colour, true);
+        }
+        if target == Some(house) {
+            put(buf, cell.x + cell.width.saturating_sub(4) / 2, cell.bottom() - 1, "here", Style::new().fg(AMBER).bg(EBONY));
+        }
+    }
+    if target == Some(OFF) {
+        put(buf, bx + board_w - 6, by + board_h - 1, " off ", Style::new().fg(BG).bg(AMBER));
     }
 
     side_label(buf, bx, board_w, by + board_h, game, Side::White);
@@ -120,7 +157,6 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     centre(buf, area, ly + 5, keys, Style::new().fg(DIM).bg(BG));
 
     // Last, so it only goes where nothing else is.
-    let board = Rect::new(bx, by, board_w, board_h);
     draw_ornament(buf, area, board);
 }
 
@@ -181,39 +217,6 @@ fn inner(cell: Rect) -> Rect {
     Rect::new(cell.x, cell.y, cell.width - 1, cell.height - 1)
 }
 
-fn draw_house(buf: &mut Buffer, cell: Rect, house: u8, rules: &Rules) {
-    let inner = inner(cell);
-    fill(buf, inner, ACACIA);
-    // The house's number, small, in the corner: it helps to learn the S.
-    put(buf, inner.x, inner.y, &house.to_string(), Style::new().fg(ACACIA_DARK).bg(ACACIA));
-    if let Some((text, colour)) = mark(rules, house) {
-        let x = inner.x + inner.width.saturating_sub(text.chars().count() as u16) / 2;
-        let y = inner.y + inner.height / 2;
-        put(buf, x, y, text, Style::new().fg(colour).bg(ACACIA).add_modifier(Modifier::BOLD));
-    }
-}
-
-/// A piece: ivory or ebony.
-fn draw_piece(buf: &mut Buffer, cell: Rect, side: Side) {
-    let inner = inner(cell);
-    let (bg, fg) = match side {
-        Side::White => (IVORY, EBONY),
-        Side::Black => (EBONY_PIECE, IVORY),
-    };
-    // At most 6 by 2 on the screen the game is made for; about half the
-    // house on a larger one.
-    let w = inner.width.saturating_sub(4).clamp(3, 6.max(inner.width / 2));
-    let h = inner.height.saturating_sub(2).clamp(1, 2.max(inner.height / 2));
-    let x = inner.x + (inner.width - w) / 2;
-    let y = inner.y + (inner.height - h).div_ceil(2);
-    fill(buf, Rect::new(x, y, w, h), bg);
-    let glyph = match side {
-        Side::White => "▲",
-        Side::Black => "■",
-    };
-    put(buf, x + w / 2, y + (h - 1) / 2, glyph, Style::new().fg(fg).bg(bg));
-}
-
 fn side_label(buf: &mut Buffer, bx: u16, board_w: u16, y: u16, game: &Game, side: Side) {
     let who = match game.player(side) {
         Player::Human => "you".to_string(),
@@ -263,18 +266,28 @@ fn draw_throw(buf: &mut Buffer, area: Rect, y: u16, game: &Game) {
         let x = area.x + area.width.saturating_sub(24) / 2;
         let face = if thrown { game.die.to_string() } else { " ".to_string() };
         put(buf, x, y, "long die", Style::new().fg(DIM).bg(BG));
-        put(buf, x, y + 1, &format!("▕ {face} ▏▕   ▏"), Style::new().fg(EBONY).bg(IVORY));
+        // Four long faces; the one that came up, with its number.
+        let mut pix = Pix::new(Rect::new(x, y + 1, 12, 2).intersection(area));
+        pix.die(Rect::new(x, y + 1, 12, 2), IVORY);
+        pix.blit(buf);
+        ink(buf, x + 5, y + 1, &face, EBONY, true);
         put(buf, x + 14, y + 1, &result, result_style);
         return;
     }
     let x0 = area.x + area.width.saturating_sub(30) / 2;
+    let mut pix = Pix::new(Rect::new(x0, y, 20, 3).intersection(area));
     for (i, &light) in game.sticks.iter().enumerate() {
-        let x = x0 + i as u16 * 4;
-        let colour = if thrown && light { IVORY } else { EBONY };
-        for dy in 0..3 {
-            put(buf, x, y + dy, "▐▌", Style::new().fg(colour).bg(BG));
-        }
+        // Four split sticks: the flat side pale, the round back dark. They
+        // tumble as they fall.
+        let lean = match (tumbling, light) {
+            (false, _) => [0.25, -0.3, 0.1, -0.15][i % 4],
+            (true, true) => 1.3,
+            (true, false) => -1.3,
+        };
+        let at = (x0 as f32 + 2.0 + i as f32 * 4.0, y as f32 * 2.0 + 3.0);
+        pix.stick(at, 6.0, lean, (thrown && light).then_some(IVORY), STICK);
     }
+    pix.blit(buf);
     put(buf, x0 + 18, y + 1, &result, result_style);
 }
 

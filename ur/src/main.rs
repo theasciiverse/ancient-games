@@ -43,6 +43,23 @@ struct App {
 }
 
 impl App {
+    fn new(seed: u64, demo: bool) -> App {
+        App {
+            rules: Rules::all(),
+            setup: Setup { rules: 0, opponent: 1, side: 0 },
+            screen: Screen::Menu { row: 3 },
+            game: None,
+            help: false,
+            help_lines: Vec::new(),
+            help_scroll: 0,
+            demo,
+            hits: ui::Hits::default(),
+            rng: Rng::new(seed),
+            quit: false,
+            demo_restart: None,
+        }
+    }
+
     fn start(&mut self) {
         let players = if self.demo {
             [Player::Computer(Strength::Hard), Player::Computer(Strength::Normal)]
@@ -191,20 +208,7 @@ fn main() -> io::Result<()> {
     let seed = shell::seed();
     let demo = shell::flag("--demo");
     info!("start: seed {seed}, demo {demo}");
-    let mut app = App {
-        rules: Rules::all(),
-        setup: Setup { rules: 0, opponent: 1, side: 0 },
-        screen: Screen::Menu { row: 3 },
-        game: None,
-        help: false,
-        help_lines: Vec::new(),
-        help_scroll: 0,
-        demo,
-        hits: ui::Hits::default(),
-        rng: Rng::new(seed),
-        quit: false,
-        demo_restart: None,
-    };
+    let mut app = App::new(seed, demo);
     // Pictures for the rulebook (rulebook/build.sh): the worked examples,
     // or a demo of one rule set drawn after some simulated seconds.
     if shell::flag("--rulebook-examples") {
@@ -224,4 +228,21 @@ fn main() -> io::Result<()> {
     let result = shell::run(&mut app);
     info!("quit");
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_rule_set_draws_at_any_size() {
+        for rules in 0..Rules::all().len() {
+            for demo in [true, false] {
+                let mut app = App::new(3, demo);
+                app.setup.rules = rules;
+                app.start();
+                capture::exercise(&mut app, demo);
+            }
+        }
+    }
 }

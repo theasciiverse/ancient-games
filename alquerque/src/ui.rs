@@ -4,6 +4,8 @@
 
 use crate::app::{Game, Phase};
 use crate::rules::{Outcome, Rules, Side};
+use ancient_core::look::{Material, Pix, Shape, around, ink, margins, mid};
+use ancient_core::motion::{self, Motion, Token};
 use ancient_core::ornament;
 use ancient_core::draw::{AMBER, BG, DIM, TEXT, fill, put, wrap};
 use ancient_core::player::Player;
@@ -17,12 +19,13 @@ const LINE: Color = Color::Rgb(70, 60, 48);
 const WHITE: Color = Color::Rgb(250, 248, 240);
 const BLACK: Color = Color::Rgb(24, 20, 18);
 const MARK: Color = Color::Rgb(160, 26, 16);
-const PICKED: Color = Color::Rgb(214, 196, 150);
+const PICKED: Color = Color::Rgb(255, 206, 96);
 
 /// Where each point was drawn, for mouse clicks.
 #[derive(Default, Clone)]
 pub struct Hits {
     pub points: Vec<(Rect, usize)>,
+    motion: Motion,
 }
 
 /// Columns and rows between neighbouring points: twice as many columns as
@@ -34,12 +37,11 @@ fn spacing(rules: &Rules, area: Rect) -> (u16, u16) {
     (2 * sy, sy)
 }
 
-fn man(side: Side) -> Style {
-    let colour = match side {
+fn colour(side: Side) -> Color {
+    match side {
         Side::White => WHITE,
         Side::Black => BLACK,
-    };
-    Style::new().fg(colour).bg(STONE).add_modifier(Modifier::BOLD)
+    }
 }
 
 pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
@@ -47,16 +49,22 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     hits.points.clear();
     let rules = &game.rules;
     let (sx, sy) = spacing(rules, area);
-    let bw = (rules.cols as u16 - 1) * sx + 7;
-    let bh = (rules.rows as u16 - 1) * sy + 3;
     let panel_w = 36u16;
+    let (across, down) = ((rules.cols as u16 - 1) * sx, (rules.rows as u16 - 1) * sy);
+    // Room for the names of the rows and columns beside and below.
+    let room = Rect { height: area.height.saturating_sub(1), ..area };
+    let (mx, my, reach) = margins(room, across, down, panel_w + 5, sy as f32 * 0.66);
+    let bw = across + 1 + 2 * mx;
+    let bh = down + 1 + 2 * my;
     let total = bw + 3 + panel_w;
     let bx = area.x + area.width.saturating_sub(total) / 2 + 1;
-    let by = area.y + area.height.saturating_sub(bh + 1) / 2 + 1;
-    fill(buf, Rect::new(bx, by, bw, bh), STONE);
+    let by = area.y + area.height.saturating_sub(bh) / 2;
+    let slab = Rect::new(bx, by, bw, bh);
+    let mut pix = Pix::new(area);
+    pix.board(slab, Material::Stone, STONE);
     let at = |p: usize| {
         let (r, c) = rules.rc(p);
-        (bx + 3 + c as u16 * sx, by + 1 + r as u16 * sy)
+        (bx + mx + c as u16 * sx, by + my + r as u16 * sy)
     };
     // The names of the columns and rows, as the messages use them.
     let label = Style::new().fg(DIM).bg(BG);
@@ -69,68 +77,66 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
         put(buf, bx.saturating_sub(2), y, &format!("{}", rules.rows - r), label);
     }
 
+    let px = |p: usize| mid(at(p).0, at(p).1);
     // The lines, from each point to its neighbours right and below.
-    let line = Style::new().fg(LINE).bg(STONE);
     for p in 0..rules.len() {
-        let (x0, y0) = at(p);
         for d in [(0, 1), (1, 0), (1, 1), (1, -1)] {
-            let Some(q) = rules.step(p, d) else {
-                continue;
-            };
-            let (x1, y1) = at(q);
-            match d {
-                (0, 1) => (x0 + 1..x1).for_each(|x| put(buf, x, y0, "─", line)),
-                (1, 0) => (y0 + 1..y1).for_each(|y| put(buf, x0, y, "│", line)),
-                (1, dc) => {
-                    let glyph = if dc > 0 { "╲" } else { "╱" };
-                    for i in 1..sy {
-                        let x = if dc > 0 { x0 + 2 * i - 1 } else { x0 - 2 * i + 1 };
-                        put(buf, x, y0 + i, glyph, line);
-                    }
-                }
-                _ => {}
+            if let Some(q) = rules.step(p, d) {
+                pix.groove(px(p), px(q), 1.0, LINE);
             }
         }
+    }
+    for p in 0..rules.len() {
+        pix.dot(px(p), 0.9 + sy as f32 * 0.06, LINE, 0.95);
     }
 
     let shown = game.shown();
     let lit = game.lit();
     let doomed = game.doomed();
     let choosing = !game.choosing.is_empty();
+    // Where the last move went, shown while nobody is choosing.
+    let last = game
+        .last
+        .as_ref()
+        .filter(|_| game.selected.is_none() && matches!(game.phase, Phase::Turn | Phase::Thinking { .. } | Phase::Over { .. }));
+    if let Some(mv) = last {
+        pix.ring(px(mv.to()), reach + 0.9, 1.0, PICKED, 0.9);
+    }
+    let mut men = Vec::new();
     for p in 0..rules.len() {
         let (x, y) = at(p);
-        hits.points.push((Rect::new(x.saturating_sub(1), y, 3, 1), p));
-        let (glyph, mut style) = match shown.at[p] {
-            Some(side) if doomed.contains(&p) || (choosing && lit.contains(&p)) => ("✕", man(side).fg(MARK)),
-            Some(side) => ("●", man(side)),
-            None if lit.contains(&p) => ("◆", Style::new().fg(MARK).bg(STONE).add_modifier(Modifier::BOLD)),
-            None => ("•", line.add_modifier(Modifier::BOLD)),
-        };
+        hits.points.push((around(x, y, reach), p));
+        if let Some(side) = shown.at[p] {
+            men.push(Token { place: p as u32, kind: side.index() as u32, at: px(p) });
+        }
         if game.selected == Some(p) || (lit.contains(&p) && shown.at[p].is_some() && !choosing) {
-            style = style.bg(PICKED);
+            pix.ring(px(p), reach + 0.7, 1.4, PICKED, 1.0);
+        } else if lit.contains(&p) && shown.at[p].is_none() {
+            pix.ring(px(p), reach * 0.75, 1.2, PICKED, 1.0);
         }
-        put(buf, x, y, glyph, style);
     }
-    // Where the last move went, and the men it took.
-    if let Some(mv) = &game.last
-        && game.selected.is_none()
-        && matches!(game.phase, Phase::Turn | Phase::Thinking { .. } | Phase::Over { .. })
-    {
-        let (x, y) = at(mv.to());
-        put(buf, x - 1, y, "·", Style::new().fg(LINE).bg(STONE));
-        put(buf, x + 1, y, "·", Style::new().fg(LINE).bg(STONE));
-        for q in mv.taken() {
-            if shown.at[q].is_none() {
-                let (x, y) = at(q);
-                put(buf, x, y, "×", Style::new().fg(MARK).bg(STONE).add_modifier(Modifier::BOLD));
-            }
-        }
+    for m in hits.motion.frame(motion::layout(slab, game.rules.id), &men) {
+        pix.piece(Shape::Stone, m.at, reach, colour(Side::BOTH[m.kind as usize]), m.lift, m.alpha);
     }
     if game.human_to_move() {
-        let (x, y) = at(game.cursor);
-        let style = Style::new().fg(MARK).bg(STONE).add_modifier(Modifier::BOLD);
-        put(buf, x - 1, y, "[", style);
-        put(buf, x + 1, y, "]", style);
+        pix.aim(px(game.cursor), reach);
+    }
+    pix.blit(buf);
+
+    for p in 0..rules.len() {
+        let (x, y) = at(p);
+        match shown.at[p] {
+            Some(_) if doomed.contains(&p) || (choosing && lit.contains(&p)) => ink(buf, x, y, "✕", MARK, true),
+            None if lit.contains(&p) => ink(buf, x, y, "◆", MARK, true),
+            _ => {}
+        }
+    }
+    // The men the last move took.
+    if let Some(mv) = last {
+        for q in mv.taken().filter(|&q| shown.at[q].is_none()) {
+            let (x, y) = at(q);
+            ink(buf, x, y, "×", MARK, true);
+        }
     }
 
     draw_panel(buf, Rect::new(bx + bw + 3, by, panel_w, bh.max(18)), game);

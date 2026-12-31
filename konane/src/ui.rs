@@ -4,71 +4,57 @@
 
 use crate::app::{Game, Phase};
 use crate::rules::{Move, Rules, Side};
-use ancient_core::ornament;
-use ancient_core::draw::{AMBER, BG, DIM, TEXT, disc, fill, put, wrap};
+use ancient_core::draw::{AMBER, BG, DIM, TEXT, fill, put, wrap};
+use ancient_core::look::{Material, Pix, Shape, around, ink, mid};
+use ancient_core::motion::{self, Motion, Token};
 use ancient_core::player::Player;
 use ancient_core::shell::{self, Help, Menu};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
-const LAVA: Color = Color::Rgb(70, 68, 66);
-const HOLLOW: Color = Color::Rgb(40, 38, 37);
-const BLACK: Color = Color::Rgb(14, 12, 12);
+const LAVA: Color = Color::Rgb(98, 94, 90);
+const HOLLOW: Color = Color::Rgb(62, 60, 58);
+const BLACK: Color = Color::Rgb(12, 10, 11);
 const CORAL: Color = Color::Rgb(244, 236, 220);
 const MARK: Color = Color::Rgb(220, 70, 50);
-const PICKED: Color = Color::Rgb(120, 96, 50);
 
 /// Where each hollow was drawn, for mouse clicks.
 #[derive(Default, Clone)]
 pub struct Hits {
     pub points: Vec<(Rect, usize)>,
+    motion: Motion,
 }
 
-/// Columns and rows from one hollow to the next.
+/// Columns and rows from one hollow to the next: as far apart as fit
+/// beside the panel, twice as many columns as rows.
 fn spacing(rules: &Rules, area: Rect) -> (u16, u16) {
-    let tall = rules.rows as u16 * 2 + 3 <= area.height;
-    let wide = rules.cols as u16 * 4 + 44 <= area.width;
-    if tall && wide { (4, 2) } else { (3, 1) }
-}
-
-/// The scale of the board: 1 on the screen the game is made for (hollows
-/// a glyph each, as `spacing` says), on a larger one hollows drawn as
-/// discs `2s + 1` wide, `4s` columns and `2s` rows apart.
-fn scale(rules: &Rules, area: Rect) -> u16 {
-    if !ornament::roomy(area) {
-        return 1;
+    let by_height = area.height.saturating_sub(4) / rules.rows as u16;
+    let by_width = area.width.saturating_sub(44) / rules.cols as u16 / 2;
+    match by_height.min(by_width) {
+        0 | 1 => (3, 1),
+        s => (2 * s.min(8), s.min(8)),
     }
-    let by_height = area.height.saturating_sub(3) / (2 * rules.rows as u16);
-    let by_width = area.width.saturating_sub(46) / (4 * rules.cols as u16);
-    by_height.min(by_width).clamp(1, 4)
 }
 
 pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     fill(buf, area, BG);
     hits.points.clear();
     let rules = &game.rules;
-    let s = scale(rules, area);
     let (cols, rows) = (rules.cols as u16, rules.rows as u16);
-    // A hollow's reach from its middle, in columns and rows.
-    // A disc's reach: most of the room between hollows (4s by 2s), with a
-    // column free on each side for the brackets.
-    let (hw, hh) = if s > 1 { ((8 * s + 2) / 5, 3 * s / 4) } else { (0, 0) };
-    let (sx, sy, bw, bh) = if s > 1 {
-        let (sx, sy) = (4 * s, 2 * s);
-        (sx, sy, (cols - 1) * sx + 2 * hw + 5, (rows - 1) * sy + 2 * hh + 3)
-    } else {
-        // Too many hollows for discs: on a larger terminal, glyphs spread
-        // as far apart as fit.
-        let room = (area.height.saturating_sub(4) / rows).min(area.width.saturating_sub(46) / cols / 2);
-        let (sx, sy) = if ornament::roomy(area) && room >= 2 { (2 * room, room) } else { spacing(rules, area) };
-        (sx, sy, cols * sx + 3, rows * sy + 3 - sy)
-    };
+    let (sx, sy) = spacing(rules, area);
+    // A stone's reach, and the rock round the outer hollows.
+    let reach = (sy as f32 * 0.74).max(1.0);
+    let (hw, hh) = (reach as u16, (reach / 2.0) as u16);
+    let bw = (cols - 1) * sx + 2 * hw + 5;
+    let bh = (rows - 1) * sy + 2 * hh + 3;
     let panel_w = 34u16;
     let total = bw + 3 + panel_w;
     let bx = area.x + area.width.saturating_sub(total) / 2 + 2;
     let by = area.y + area.height.saturating_sub(bh + 1) / 2 + 1;
-    fill(buf, Rect::new(bx, by, bw, bh), LAVA);
+    let rock = Rect::new(bx, by, bw, bh);
+    let mut pix = Pix::new(area);
+    pix.board(rock, Material::Lava, LAVA);
     let at = |p: usize| {
         let (r, c) = rules.rc(p);
         (bx + 2 + hw + c as u16 * sx, by + 1 + hh + r as u16 * sy)
@@ -96,55 +82,43 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
             .unwrap_or_default(),
         None => Vec::new(),
     };
+    let px = |p: usize| mid(at(p).0, at(p).1);
+    let mut stones = Vec::new();
     for p in 0..rules.len() {
         let (x, y) = at(p);
-        hits.points.push((Rect::new(x.saturating_sub(hw + 1), y - hh, 2 * hw + 3, 2 * hh + 1), p));
-        let bg = if game.selected == Some(p) {
-            PICKED
+        hits.points.push((around(x, y, reach), p));
+        pix.hollow(px(p), reach * 0.55, HOLLOW);
+        if let Some(side) = game.position.at[p] {
+            stones.push(Token { place: p as u32, kind: side.index() as u32, at: px(p) });
+        }
+        if game.selected == Some(p) {
+            pix.ring(px(p), reach + 0.6, 1.3, AMBER, 1.0);
+        } else if doomed.contains(&p) {
+            pix.ring(px(p), reach + 0.6, 1.3, MARK, 1.0);
         } else if lit.contains(&p) && game.position.at[p].is_some() {
-            Color::Rgb(100, 90, 70)
-        } else {
-            LAVA
-        };
-        let (glyph, style) = match game.position.at[p] {
-            Some(_) if doomed.contains(&p) => ("●", Style::new().fg(MARK).bg(bg)),
-            Some(Side::Black) => ("●", Style::new().fg(BLACK).bg(bg)),
-            Some(Side::White) => ("●", Style::new().fg(CORAL).bg(bg)),
-            None if lit.contains(&p) => ("◆", Style::new().fg(MARK).bg(bg).add_modifier(Modifier::BOLD)),
-            None => ("•", Style::new().fg(HOLLOW).bg(bg)),
-        };
-        if s > 1 {
-            // A hollow in the stone, a disc: the stone in it fills it.
-            let fill_colour = match game.position.at[p] {
-                Some(_) if doomed.contains(&p) => MARK,
-                Some(Side::Black) => BLACK,
-                Some(Side::White) => CORAL,
-                None => HOLLOW,
-            };
-            fill(buf, Rect::new(x - hw - 1, y - hh, 2 * hw + 3, 2 * hh + 1), bg);
-            // An empty hollow smaller than a stone, so the two do not look
-            // alike.
-            let size = if game.position.at[p].is_none() { 0.5 } else { 1.0 };
-            disc(buf, x, y, size * (hw as f32 + 0.4), size * (hh as f32 + 0.4), fill_colour);
-            if game.position.at[p].is_none() && lit.contains(&p) {
-                put(buf, x, y, "◆", Style::new().fg(MARK).bg(fill_colour).add_modifier(Modifier::BOLD));
-            }
-        } else {
-            put(buf, x, y, glyph, style.add_modifier(Modifier::BOLD));
+            pix.ring(px(p), reach + 0.6, 1.1, AMBER, 0.55);
         }
     }
     if let Some(Move::Jump { path, .. }) = &game.last
         && game.selected.is_none()
     {
-        let (x, y) = at(*path.last().unwrap());
-        put(buf, x - hw - 1, y, "·", Style::new().fg(DIM).bg(LAVA));
-        put(buf, x + hw + 1, y, "·", Style::new().fg(DIM).bg(LAVA));
+        pix.ring(px(*path.last().unwrap()), reach + 0.7, 1.0, AMBER, 0.5);
+    }
+    for m in hits.motion.frame(motion::layout(rock, game.rules.id), &stones) {
+        let colour = if Side::BOTH[m.kind as usize] == Side::Black { BLACK } else { CORAL };
+        pix.piece(Shape::Stone, m.at, reach, colour, m.lift, m.alpha);
     }
     if game.human_to_move() {
-        let (x, y) = at(game.cursor);
-        let style = Style::new().fg(AMBER).bg(LAVA).add_modifier(Modifier::BOLD);
-        put(buf, x - hw - 1, y, "[", style);
-        put(buf, x + hw + 1, y, "]", style);
+        pix.aim(px(game.cursor), reach);
+    }
+    pix.blit(buf);
+    for p in 0..rules.len() {
+        let (x, y) = at(p);
+        if doomed.contains(&p) {
+            ink(buf, x, y, "✕", MARK, true);
+        } else if lit.contains(&p) && game.position.at[p].is_none() {
+            ink(buf, x, y, "◆", MARK, true);
+        }
     }
 
     draw_panel(buf, Rect::new(bx + bw + 3, by, panel_w, bh.max(16)), game);
