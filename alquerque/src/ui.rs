@@ -53,7 +53,10 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     let (across, down) = ((rules.cols as u16 - 1) * sx, (rules.rows as u16 - 1) * sy);
     // Room for the names of the rows and columns beside and below.
     let room = Rect { height: area.height.saturating_sub(1), ..area };
-    let (mx, my, reach) = margins(room, across, down, panel_w + 5, sy as f32 * 0.66);
+    // The castles in the margins keep the room they need (15 columns a side,
+    // and two for the names of the rows).
+    let castles = if ornament::roomy(area) && area.width >= across + 7 + panel_w + 3 + 34 { 34 } else { 0 };
+    let (mx, my, reach) = margins(room, across, down, panel_w + 5 + castles, sy as f32 * 0.66);
     let bw = across + 1 + 2 * mx;
     let bh = down + 1 + 2 * my;
     let total = bw + 3 + panel_w;

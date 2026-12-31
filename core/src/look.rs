@@ -26,13 +26,21 @@ fn c(colour: Color) -> C {
 
 fn mix(a: C, b: C, t: f32) -> C {
     let t = t.clamp(0.0, 1.0);
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
 }
 
 /// Lighter for `k` above 0 (toward white at 1), darker below (toward black
 /// at -1).
 fn lit(a: C, k: f32) -> C {
-    if k >= 0.0 { mix(a, [255.0, 250.0, 238.0], k) } else { mix(a, [0.0, 0.0, 0.0], -k) }
+    if k >= 0.0 {
+        mix(a, [255.0, 250.0, 238.0], k)
+    } else {
+        mix(a, [0.0, 0.0, 0.0], -k)
+    }
 }
 
 fn rgb(a: C) -> Color {
@@ -63,8 +71,14 @@ pub enum Material {
 }
 
 impl Material {
-    pub const ALL: [Material; 6] =
-        [Material::Wood, Material::Stone, Material::Lava, Material::Glaze, Material::Cloth, Material::Sand];
+    pub const ALL: [Material; 6] = [
+        Material::Wood,
+        Material::Stone,
+        Material::Lava,
+        Material::Glaze,
+        Material::Cloth,
+        Material::Sand,
+    ];
 
     /// How much lighter or darker the surface is at a pixel.
     fn grain(self, x: i32, y: i32) -> f32 {
@@ -73,11 +87,14 @@ impl Material {
             Material::Wood => {
                 // The grain bends a little as it runs.
                 let bend = fy + 2.2 * noise(fx * 0.035, fy * 0.06, 1);
-                0.15 * (noise(fx * 0.05, bend * 0.55, 2) - 0.5) + 0.05 * (noise(fx * 0.22, bend * 1.1, 3) - 0.5)
+                0.15 * (noise(fx * 0.05, bend * 0.55, 2) - 0.5)
+                    + 0.05 * (noise(fx * 0.22, bend * 1.1, 3) - 0.5)
             }
             Material::Stone => {
                 let speck = if hash(x, y, 4) > 0.965 { -0.09 } else { 0.0 };
-                0.13 * (noise(fx * 0.13, fy * 0.13, 5) - 0.5) + 0.045 * (hash(x, y, 6) - 0.5) + speck
+                0.13 * (noise(fx * 0.13, fy * 0.13, 5) - 0.5)
+                    + 0.045 * (hash(x, y, 6) - 0.5)
+                    + speck
             }
             Material::Lava => {
                 let pit = if hash(x, y, 7) > 0.93 { -0.2 } else { 0.0 };
@@ -86,11 +103,15 @@ impl Material {
             Material::Glaze => 0.05 * (noise(fx * 0.09, fy * 0.09, 10) - 0.5),
             Material::Cloth => {
                 let thread = if (x + y) % 2 == 0 { 0.012 } else { -0.012 };
-                0.08 * (noise(fx * 0.08, fy * 0.16, 11) - 0.5) + 0.03 * (hash(x, y / 2, 12) - 0.5) + thread
+                0.08 * (noise(fx * 0.08, fy * 0.16, 11) - 0.5)
+                    + 0.03 * (hash(x, y / 2, 12) - 0.5)
+                    + thread
             }
             Material::Sand => {
                 let ripple = 0.03 * (fy * 0.55 + 2.0 * noise(fx * 0.06, fy * 0.05, 13)).sin();
-                0.07 * (hash(x, y, 14) - 0.5) + 0.06 * (noise(fx * 0.1, fy * 0.1, 15) - 0.5) + ripple
+                0.07 * (hash(x, y, 14) - 0.5)
+                    + 0.06 * (noise(fx * 0.1, fy * 0.1, 15) - 0.5)
+                    + ripple
             }
         }
     }
@@ -99,7 +120,9 @@ impl Material {
 /// A number from 0 to 1 that depends only on the pixel, so a texture is
 /// the same in every frame.
 fn hash(x: i32, y: i32, seed: u32) -> f32 {
-    let mut h = (x as u32).wrapping_mul(0x9e37_79b1) ^ (y as u32).wrapping_mul(0x85eb_ca77) ^ seed.wrapping_mul(0xc2b2_ae3d);
+    let mut h = (x as u32).wrapping_mul(0x9e37_79b1)
+        ^ (y as u32).wrapping_mul(0x85eb_ca77)
+        ^ seed.wrapping_mul(0xc2b2_ae3d);
     h ^= h >> 15;
     h = h.wrapping_mul(0x2c1b_3c6d);
     h ^= h >> 12;
@@ -138,7 +161,9 @@ pub enum Shape {
 }
 
 /// The fox's face, square by square.
-const FOX: [&[u8; 7]; 6] = [b"o.....o", b"oo...oo", b"ooooooo", b"wokokow", b".wwoww.", b"..wkw.."];
+const FOX: [&[u8; 7]; 6] = [
+    b"o.....o", b"oo...oo", b"ooooooo", b"wokokow", b".wwoww.", b"..wkw..",
+];
 
 /// A sheet of half-cell pixels over part of the screen.
 pub struct Pix {
@@ -155,13 +180,18 @@ impl Pix {
     /// A clear sheet over `area` (cells).
     pub fn new(area: Rect) -> Pix {
         let cells = area.width as usize * area.height as usize;
-        Pix { area, px: vec![None; cells * 2], flat: vec![false; cells] }
+        Pix {
+            area,
+            px: vec![None; cells * 2],
+            flat: vec![false; cells],
+        }
     }
 
     fn index(&self, x: i32, y: i32) -> Option<usize> {
         let (l, t) = (self.area.x as i32, self.area.y as i32 * 2);
         let (w, h) = (self.area.width as i32, self.area.height as i32 * 2);
-        ((l..l + w).contains(&x) && (t..t + h).contains(&y)).then(|| ((y - t) * w + (x - l)) as usize)
+        ((l..l + w).contains(&x) && (t..t + h).contains(&y))
+            .then(|| ((y - t) * w + (x - l)) as usize)
     }
 
     fn blend(&mut self, x: i32, y: i32, colour: C, alpha: f32) {
@@ -172,7 +202,13 @@ impl Pix {
 
     /// Paints every pixel of the box from (`x0`, `y0`) to (`x1`, `y1`) with
     /// the colour and cover `f` gives at the points in it.
-    fn paint(&mut self, (x0, y0): (f32, f32), (x1, y1): (f32, f32), alpha: f32, f: impl Fn(f32, f32) -> Option<C>) {
+    fn paint(
+        &mut self,
+        (x0, y0): (f32, f32),
+        (x1, y1): (f32, f32),
+        alpha: f32,
+        f: impl Fn(f32, f32) -> Option<C>,
+    ) {
         if alpha <= 0.0 {
             return;
         }
@@ -203,10 +239,21 @@ impl Pix {
         if r.width < 3 || r.height < 3 {
             return;
         }
-        let (l, t, e, b) = (r.left() as i32, r.top() as i32, r.right() as i32 - 1, r.bottom() as i32 - 1);
+        let (l, t, e, b) = (
+            r.left() as i32,
+            r.top() as i32,
+            r.right() as i32 - 1,
+            r.bottom() as i32 - 1,
+        );
         for y in t..=b {
             for x in l..=e {
-                let k = if y == t || x == l { 0.1 } else if y == b || x == e { -0.2 } else { continue };
+                let k = if y == t || x == l {
+                    0.1
+                } else if y == b || x == e {
+                    -0.2
+                } else {
+                    continue;
+                };
                 for half in 0..2 {
                     if let Some(v) = self.index(x, 2 * y + half).and_then(|i| self.px[i]) {
                         self.blend(x, 2 * y + half, lit(v, k), 1.0);
@@ -225,7 +272,8 @@ impl Pix {
                 let mut k = material.grain(x, y);
                 if material == Material::Glaze {
                     // The sheen, brighter toward the top left.
-                    let u = (x - r.left() as i32) as f32 / r.width as f32 + (y - r.top() as i32 * 2) as f32 / (r.height as f32 * 2.0);
+                    let u = (x - r.left() as i32) as f32 / r.width as f32
+                        + (y - r.top() as i32 * 2) as f32 / (r.height as f32 * 2.0);
                     k += 0.07 * (1.0 - u);
                 }
                 self.blend(x, y, lit(base, k), 1.0);
@@ -269,7 +317,8 @@ impl Pix {
         for y in r.top()..r.bottom() {
             for x in r.left()..r.right() {
                 if self.area.contains((x, y).into()) {
-                    let i = (y - self.area.y) as usize * self.area.width as usize + (x - self.area.x) as usize;
+                    let i = (y - self.area.y) as usize * self.area.width as usize
+                        + (x - self.area.x) as usize;
                     self.flat[i] = true;
                 }
             }
@@ -281,7 +330,13 @@ impl Pix {
     /// light along the lower, so a thin one is sharp.
     pub fn groove(&mut self, a: (f32, f32), b: (f32, f32), width: f32, colour: Color) {
         let (a, b) = ((a.0, a.1 - 0.5), (b.0, b.1 - 0.5));
-        self.stroke((a.0 + 0.5, a.1 + 1.0), (b.0 + 0.5, b.1 + 1.0), width, shade(colour, 0.85), 0.28);
+        self.stroke(
+            (a.0 + 0.5, a.1 + 1.0),
+            (b.0 + 0.5, b.1 + 1.0),
+            width,
+            shade(colour, 0.85),
+            0.28,
+        );
         self.stroke(a, b, width, colour, 0.9);
     }
 
@@ -312,7 +367,14 @@ impl Pix {
     }
 
     /// As `ring`, an oval `rx` by `ry`.
-    pub fn oval(&mut self, (x, y): (f32, f32), (rx, ry): (f32, f32), width: f32, colour: Color, alpha: f32) {
+    pub fn oval(
+        &mut self,
+        (x, y): (f32, f32),
+        (rx, ry): (f32, f32),
+        width: f32,
+        colour: Color,
+        alpha: f32,
+    ) {
         let v = c(colour);
         let (ox, oy) = (rx + width, ry + width);
         self.paint((x - ox, y - oy), (x + ox, y + oy), alpha, |px, py| {
@@ -330,7 +392,12 @@ impl Pix {
         if r.width < 2 || r.height == 0 {
             return;
         }
-        let (l, t, e, b) = (r.left() as i32, r.top() as i32 * 2, r.right() as i32 - 1, r.bottom() as i32 * 2 - 1);
+        let (l, t, e, b) = (
+            r.left() as i32,
+            r.top() as i32 * 2,
+            r.right() as i32 - 1,
+            r.bottom() as i32 * 2 - 1,
+        );
         for x in l..=e {
             self.blend(x, t, c(colour), alpha);
             self.blend(x, b, c(colour), alpha);
@@ -351,22 +418,48 @@ impl Pix {
     /// above or below it, one flank lit and one in shade.
     pub fn wedge(&mut self, (x, base): (f32, f32), half: f32, tip: f32, colour: Color) {
         let v = c(colour);
-        self.paint((x - half, base.min(tip)), (x + half, base.max(tip)), 1.0, |px, py| {
-            let wide = half * (1.0 - (py - base) / (tip - base));
-            let off = px - x;
-            (off.abs() <= wide).then(|| lit(v, if off < -0.4 { 0.12 } else if off > 0.4 { -0.14 } else { 0.0 }))
-        });
+        self.paint(
+            (x - half, base.min(tip)),
+            (x + half, base.max(tip)),
+            1.0,
+            |px, py| {
+                let wide = half * (1.0 - (py - base) / (tip - base));
+                let off = px - x;
+                (off.abs() <= wide).then(|| {
+                    lit(
+                        v,
+                        if off < -0.4 {
+                            0.12
+                        } else if off > 0.4 {
+                            -0.14
+                        } else {
+                            0.0
+                        },
+                    )
+                })
+            },
+        );
     }
 
     /// The rim of a `bowl`, `width` pixels thick: a pit chosen or lit.
-    pub fn lip(&mut self, (x, y): (f32, f32), (rx, ry): (f32, f32), width: f32, colour: Color, alpha: f32) {
+    pub fn lip(
+        &mut self,
+        (x, y): (f32, f32),
+        (rx, ry): (f32, f32),
+        width: f32,
+        colour: Color,
+        alpha: f32,
+    ) {
         let v = c(colour);
         let inside = |px: f32, py: f32, k: f32| {
             ((px - x) / (rx + k)).abs().powf(3.2) + ((py - y) / (ry + k)).abs().powf(3.2) <= 1.0
         };
-        self.paint((x - rx - width, y - ry - width), (x + rx + width, y + ry + width), alpha, |px, py| {
-            (inside(px, py, width) && !inside(px, py, 0.0)).then_some(v)
-        });
+        self.paint(
+            (x - rx - width, y - ry - width),
+            (x + rx + width, y + ry + width),
+            alpha,
+            |px, py| (inside(px, py, width) && !inside(px, py, 0.0)).then_some(v),
+        );
     }
 
     /// The cursor: the four corners of a box about a piece of `r` pixels,
@@ -377,7 +470,10 @@ impl Pix {
         let (l, t) = (snap(x - r - 1.0), snap(y - r - 1.0));
         let (e, b) = (snap(x + r + 0.99), snap(y + r + 0.99));
         let arm = (r * 0.5).round().max(1.0);
-        for (colour, off, alpha) in [(Color::Rgb(0, 0, 0), 1.0, 0.55), (Color::Rgb(255, 255, 255), 0.0, 1.0)] {
+        for (colour, off, alpha) in [
+            (Color::Rgb(0, 0, 0), 1.0, 0.55),
+            (Color::Rgb(255, 255, 255), 0.0, 1.0),
+        ] {
             for (cx, dx) in [(l, arm), (e, -arm)] {
                 for (cy, dy) in [(t, arm), (b, -arm)] {
                     let at = (cx + off, cy + off);
@@ -394,28 +490,51 @@ impl Pix {
         let base = c(colour);
         // How far out a point is, 1 at the edge.
         let power = if rx == ry { 2.0 } else { 3.2 };
-        let out = |px: f32, py: f32| ((px - x) / rx).abs().powf(power) + ((py - y) / ry).abs().powf(power);
+        let out = |px: f32, py: f32| {
+            ((px - x) / rx).abs().powf(power) + ((py - y) / ry).abs().powf(power)
+        };
         let lip = 0.9 / rx.min(ry);
-        self.paint((x - rx - 1.0, y - ry - 1.0), (x + rx + 1.0, y + ry + 1.0), 1.0, |px, py| {
-            let d = out(px, py);
-            let down = (py - y) / ry;
-            if d <= 1.0 {
-                // Deeper toward the middle, darkest under the upper edge.
-                Some(lit(base, -0.28 * (1.0 - d) - 0.3 * (-down).max(0.0) * d + 0.1 * down.max(0.0) * d))
-            } else {
-                None
-            }
-        });
-        self.paint((x - rx - 1.0, y - ry - 1.0), (x + rx + 1.0, y + ry + 1.0), 0.35, |px, py| {
-            let d = out(px, py);
-            (d > 1.0 && d <= 1.0 + power * lip * 0.8 && py > y).then_some(lit(base, 0.75))
-        });
+        self.paint(
+            (x - rx - 1.0, y - ry - 1.0),
+            (x + rx + 1.0, y + ry + 1.0),
+            1.0,
+            |px, py| {
+                let d = out(px, py);
+                let down = (py - y) / ry;
+                if d <= 1.0 {
+                    // Deeper toward the middle, darkest under the upper edge.
+                    Some(lit(
+                        base,
+                        -0.28 * (1.0 - d) - 0.3 * (-down).max(0.0) * d + 0.1 * down.max(0.0) * d,
+                    ))
+                } else {
+                    None
+                }
+            },
+        );
+        self.paint(
+            (x - rx - 1.0, y - ry - 1.0),
+            (x + rx + 1.0, y + ry + 1.0),
+            0.35,
+            |px, py| {
+                let d = out(px, py);
+                (d > 1.0 && d <= 1.0 + power * lip * 0.8 && py > y).then_some(lit(base, 0.75))
+            },
+        );
     }
 
     /// A piece of `colour` standing at (`x`, `y`), `r` from its middle to
     /// its edge, `lift` pixels above the board, `alpha` of it there (less
     /// than 1 while it comes or goes). It throws a shadow.
-    pub fn piece(&mut self, shape: Shape, (x, y): (f32, f32), r: f32, colour: Color, lift: f32, alpha: f32) {
+    pub fn piece(
+        &mut self,
+        shape: Shape,
+        (x, y): (f32, f32),
+        r: f32,
+        colour: Color,
+        lift: f32,
+        alpha: f32,
+    ) {
         let s = 0.35 + lift * 0.5;
         let soft = 0.42 / (1.0 + 0.25 * lift);
         // The shadow on the board, down and to the right.
@@ -424,92 +543,121 @@ impl Pix {
             Shape::Cone | Shape::Spool => (sy + r * 0.75, r * 0.4),
             _ => (sy, r),
         };
-        self.paint((sx - r - 1.0, foot.0 - r - 1.0), (sx + r + 1.0, foot.0 + r + 1.0), soft * alpha, |px, py| {
-            (((px - sx) / (r + 0.3)).powi(2) + ((py - foot.0) / (foot.1 + 0.3)).powi(2) <= 1.0).then_some([0.0; 3])
-        });
+        self.paint(
+            (sx - r - 1.0, foot.0 - r - 1.0),
+            (sx + r + 1.0, foot.0 + r + 1.0),
+            soft * alpha,
+            |px, py| {
+                (((px - sx) / (r + 0.3)).powi(2) + ((py - foot.0) / (foot.1 + 0.3)).powi(2) <= 1.0)
+                    .then_some([0.0; 3])
+            },
+        );
         let y = y - lift;
         let base = c(colour);
         // A dark piece shows by a paler edge, a pale one by a darker.
         let dark = base.iter().sum::<f32>() < 200.0;
-        let edge = if dark { lit(base, 0.24) } else { lit(base, -0.3) };
+        let edge = if dark {
+            lit(base, 0.24)
+        } else {
+            lit(base, -0.3)
+        };
         let wide = if shape == Shape::Block { 1.9 * r } else { r };
-        self.paint((x - wide - 0.5, y - r - 0.5), (x + wide + 0.5, y + r + 0.5), alpha, |px, py| {
-            let (u, v) = ((px - x) / r, (py - y) / r);
-            match shape {
-                Shape::Stone | Shape::Disc | Shape::Ball => {
-                    let d = (u * u + v * v).sqrt();
-                    if d > 1.0 {
-                        return None;
-                    }
-                    // Lit from the top left.
-                    let lean = -(u * 0.55 + v * 0.83);
-                    if shape == Shape::Disc && r >= 2.2 {
-                        // The rim and the groove inside it.
-                        if d > 0.8 {
-                            return Some(lit(edge, 0.25 * lean));
+        self.paint(
+            (x - wide - 0.5, y - r - 0.5),
+            (x + wide + 0.5, y + r + 0.5),
+            alpha,
+            |px, py| {
+                let (u, v) = ((px - x) / r, (py - y) / r);
+                match shape {
+                    Shape::Stone | Shape::Disc | Shape::Ball => {
+                        let d = (u * u + v * v).sqrt();
+                        if d > 1.0 {
+                            return None;
                         }
-                        if d > 0.6 && r >= 3.0 {
-                            return Some(lit(base, -0.16 - 0.2 * lean));
+                        // Lit from the top left.
+                        let lean = -(u * 0.55 + v * 0.83);
+                        if shape == Shape::Disc && r >= 2.2 {
+                            // The rim and the groove inside it.
+                            if d > 0.8 {
+                                return Some(lit(edge, 0.25 * lean));
+                            }
+                            if d > 0.6 && r >= 3.0 {
+                                return Some(lit(base, -0.16 - 0.2 * lean));
+                            }
+                            return Some(lit(base, 0.08 * lean));
                         }
-                        return Some(lit(base, 0.08 * lean));
+                        let strength = if dark { 0.22 } else { 0.3 };
+                        let mut v0 = lit(base, strength * lean * d);
+                        if d > 0.86 && r >= if dark { 2.6 } else { 1.8 } {
+                            v0 = mix(v0, edge, 0.55);
+                        }
+                        let spot = ((u + 0.36).powi(2) + (v + 0.42).powi(2)).sqrt();
+                        let shine = if shape == Shape::Ball {
+                            0.85
+                        } else if dark {
+                            if r < 2.6 { 0.3 } else { 0.42 }
+                        } else {
+                            0.5
+                        };
+                        Some(lit(v0, shine * (1.0 - spot / 0.42).max(0.0)))
                     }
-                    let strength = if dark { 0.22 } else { 0.3 };
-                    let mut v0 = lit(base, strength * lean * d);
-                    if d > 0.86 && r >= if dark { 2.6 } else { 1.8 } {
-                        v0 = mix(v0, edge, 0.55);
+                    Shape::Cone => {
+                        // A rounded point, straight sides, a rounded foot.
+                        let half = 0.2 + 0.72 * ((v + 0.95) / 1.7).clamp(0.0, 1.0);
+                        let foot = 0.8 + 0.18 * (1.0 - (u / 0.92).powi(2)).max(0.0).sqrt();
+                        if v < -0.98 || v > foot || u.abs() > half {
+                            return None;
+                        }
+                        Some(lit(
+                            base,
+                            0.12 - 0.42 * (u / half + 0.25).max(0.0)
+                                + if v > 0.72 { -0.14 } else { 0.0 },
+                        ))
                     }
-                    let spot = ((u + 0.36).powi(2) + (v + 0.42).powi(2)).sqrt();
-                    let shine = if shape == Shape::Ball {
-                        0.85
-                    } else if dark {
-                        if r < 2.6 { 0.3 } else { 0.42 }
-                    } else {
-                        0.5
-                    };
-                    Some(lit(v0, shine * (1.0 - spot / 0.42).max(0.0)))
+                    Shape::Spool => {
+                        let half = if v.abs() > 0.5 {
+                            0.86
+                        } else {
+                            0.4 + 0.46 * (v.abs() / 0.5).powi(3)
+                        };
+                        if v.abs() > 0.92 || u.abs() > half {
+                            return None;
+                        }
+                        let round = if dark { 0.34 } else { 0.2 };
+                        let top = if v < -0.68 { 0.16 } else { 0.0 };
+                        Some(lit(base, top + round * (0.55 - (u / half + 0.45).abs())))
+                    }
+                    Shape::Fox => {
+                        // Seven by six squares: ears, eyes, pale cheeks, a nose.
+                        let (col, row) = (((u + 1.0) * 3.5) as usize, (v * 7.0 / 6.0 + 1.0) * 3.0);
+                        if row < 0.0 || u < -1.0 {
+                            return None;
+                        }
+                        let look = *FOX.get(row as usize)?.get(col)?;
+                        match look {
+                            b'o' => Some(lit(base, 0.12 - 0.12 * u - 0.1 * v)),
+                            b'w' => Some([250.0, 238.0, 220.0]),
+                            b'k' => Some([26.0, 16.0, 12.0]),
+                            _ => None,
+                        }
+                    }
+                    Shape::Block => {
+                        let u = u / 1.9;
+                        if u.abs().powi(6) + v.abs().powi(6) > 1.0 {
+                            return None;
+                        }
+                        let k = if v < -0.55 {
+                            0.22
+                        } else if v > 0.55 {
+                            -0.26
+                        } else {
+                            0.0
+                        };
+                        Some(lit(base, k - 0.06 * u))
+                    }
                 }
-                Shape::Cone => {
-                    // A rounded point, straight sides, a rounded foot.
-                    let half = 0.2 + 0.72 * ((v + 0.95) / 1.7).clamp(0.0, 1.0);
-                    let foot = 0.8 + 0.18 * (1.0 - (u / 0.92).powi(2)).max(0.0).sqrt();
-                    if v < -0.98 || v > foot || u.abs() > half {
-                        return None;
-                    }
-                    Some(lit(base, 0.12 - 0.42 * (u / half + 0.25).max(0.0) + if v > 0.72 { -0.14 } else { 0.0 }))
-                }
-                Shape::Spool => {
-                    let half = if v.abs() > 0.5 { 0.86 } else { 0.4 + 0.46 * (v.abs() / 0.5).powi(3) };
-                    if v.abs() > 0.92 || u.abs() > half {
-                        return None;
-                    }
-                    let round = if dark { 0.34 } else { 0.2 };
-                    let top = if v < -0.68 { 0.16 } else { 0.0 };
-                    Some(lit(base, top + round * (0.55 - (u / half + 0.45).abs())))
-                }
-                Shape::Fox => {
-                    // Seven by six squares: ears, eyes, pale cheeks, a nose.
-                    let (col, row) = (((u + 1.0) * 3.5) as usize, (v * 7.0 / 6.0 + 1.0) * 3.0);
-                    if row < 0.0 || u < -1.0 {
-                        return None;
-                    }
-                    let look = *FOX.get(row as usize)?.get(col)?;
-                    match look {
-                        b'o' => Some(lit(base, 0.12 - 0.12 * u - 0.1 * v)),
-                        b'w' => Some([250.0, 238.0, 220.0]),
-                        b'k' => Some([26.0, 16.0, 12.0]),
-                        _ => None,
-                    }
-                }
-                Shape::Block => {
-                    let u = u / 1.9;
-                    if u.abs().powi(6) + v.abs().powi(6) > 1.0 {
-                        return None;
-                    }
-                    let k = if v < -0.55 { 0.22 } else if v > 0.55 { -0.26 } else { 0.0 };
-                    Some(lit(base, k - 0.06 * u))
-                }
-            }
-        });
+            },
+        );
     }
 
     /// A small round dot, for the dots on a piece.
@@ -522,20 +670,47 @@ impl Pix {
 
     /// A split throwing stick `h` pixels long about (`x`, `y`): flat and
     /// pale side up, or round and dark, leaning `lean` pixels at its top.
-    pub fn stick(&mut self, (x, y): (f32, f32), h: f32, lean: f32, flat: Option<Color>, back: Color) {
+    pub fn stick(
+        &mut self,
+        (x, y): (f32, f32),
+        h: f32,
+        lean: f32,
+        flat: Option<Color>,
+        back: Color,
+    ) {
         let (top, foot) = ((x + lean, y - h / 2.0 + 1.0), (x - lean, y + h / 2.0 - 1.0));
-        self.stroke((top.0 + 0.6, top.1 + 0.6), (foot.0 + 0.6, foot.1 + 0.6), 2.0, Color::Rgb(0, 0, 0), 0.4);
+        self.stroke(
+            (top.0 + 0.6, top.1 + 0.6),
+            (foot.0 + 0.6, foot.1 + 0.6),
+            2.0,
+            Color::Rgb(0, 0, 0),
+            0.4,
+        );
         let body = flat.unwrap_or(back);
         self.stroke(top, foot, 2.0, body, 1.0);
         // The round back catches a line of light; the flat side a dark edge.
-        let (side, light) = if flat.is_some() { (0.65, shade(body, -0.35)) } else { (-0.45, shade(body, 0.3)) };
-        self.stroke((top.0 + side, top.1), (foot.0 + side, foot.1), 0.7, light, 0.8);
+        let (side, light) = if flat.is_some() {
+            (0.65, shade(body, -0.35))
+        } else {
+            (-0.45, shade(body, 0.3))
+        };
+        self.stroke(
+            (top.0 + side, top.1),
+            (foot.0 + side, foot.1),
+            0.7,
+            light,
+            0.8,
+        );
     }
 
     /// A cowrie shell about (`x`, `y`), `r` high from its middle: mouth up,
     /// a dark toothed slit down it, or its smooth back up.
     pub fn cowrie(&mut self, (x, y): (f32, f32), r: f32, mouth: bool) {
-        let base = if mouth { [246.0, 236.0, 214.0] } else { [206.0, 172.0, 122.0] };
+        let base = if mouth {
+            [246.0, 236.0, 214.0]
+        } else {
+            [206.0, 172.0, 122.0]
+        };
         let w = r * 0.78;
         self.paint((x - w, y - r), (x + w + 1.0, y + r + 1.0), 0.4, |px, py| {
             (((px - x - 0.5) / w).powi(2) + ((py - y - 0.5) / r).powi(2) <= 1.0).then_some([0.0; 3])
@@ -549,14 +724,20 @@ impl Pix {
                 return Some([70.0, 44.0, 34.0]);
             }
             let spot = ((u + 0.35).powi(2) + (v + 0.4).powi(2)).sqrt();
-            Some(lit(base, 0.5 * (1.0 - spot / 0.5).max(0.0) - 0.22 * (u * 0.5 + v * 0.8).max(0.0)))
+            Some(lit(
+                base,
+                0.5 * (1.0 - spot / 0.5).max(0.0) - 0.22 * (u * 0.5 + v * 0.8).max(0.0),
+            ))
         });
     }
 
     /// A die over the cells of `r` (seven by three looks square): an ivory
     /// block. Its pips are written with `pips`, after the blit.
     pub fn die(&mut self, r: Rect, colour: Color) {
-        let (x, y) = (r.x as f32 + r.width as f32 / 2.0, r.y as f32 * 2.0 + r.height as f32);
+        let (x, y) = (
+            r.x as f32 + r.width as f32 / 2.0,
+            r.y as f32 * 2.0 + r.height as f32,
+        );
         let (rx, ry) = (r.width as f32 / 2.0, r.height as f32);
         let base = c(colour);
         self.paint((x - rx, y - ry), (x + rx, y + ry), 1.0, |px, py| {
@@ -564,7 +745,13 @@ impl Pix {
             if u.abs().powi(8) + v.abs().powi(8) > 1.0 {
                 return None;
             }
-            let k = if v < -0.7 || u < -0.78 { 0.3 } else if v > 0.7 || u > 0.78 { -0.28 } else { 0.0 };
+            let k = if v < -0.7 || u < -0.78 {
+                0.3
+            } else if v > 0.7 || u > 0.78 {
+                -0.28
+            } else {
+                0.0
+            };
             Some(lit(base, k))
         });
     }
@@ -586,7 +773,14 @@ impl Pix {
                 return Some(c(tip));
             }
             // The ridge between the two faces leans to the right.
-            Some(lit(base, if px < cx + 0.5 * down { 0.16 - 0.1 * down } else { -0.36 }))
+            Some(lit(
+                base,
+                if px < cx + 0.5 * down {
+                    0.16 - 0.1 * down
+                } else {
+                    -0.36
+                },
+            ))
         });
     }
 
@@ -601,7 +795,9 @@ impl Pix {
                     continue;
                 }
                 let at = (self.area.x + x as u16, self.area.y + y as u16);
-                let Some(cell) = buf.cell_mut(at) else { continue };
+                let Some(cell) = buf.cell_mut(at) else {
+                    continue;
+                };
                 let behind = c(cell.bg);
                 let (a, b) = (upper.unwrap_or(behind), lower.unwrap_or(behind));
                 let apart = (0..3).map(|i| (a[i] - b[i]).abs()).fold(0.0, f32::max);
@@ -629,7 +825,10 @@ pub fn mid(x: u16, y: u16) -> (f32, f32) {
 
 /// The middle of the cells of `r` in pixels.
 pub fn middle(r: Rect) -> (f32, f32) {
-    (r.x as f32 + r.width as f32 / 2.0, r.y as f32 * 2.0 + r.height as f32)
+    (
+        r.x as f32 + r.width as f32 / 2.0,
+        r.y as f32 * 2.0 + r.height as f32,
+    )
 }
 
 /// The cells to leave round the outer points of a board, across and down,
@@ -638,16 +837,29 @@ pub fn middle(r: Rect) -> (f32, f32) {
 /// it has not. The points span `across` by `down` cells and `side` columns
 /// go to what stands beside the board.
 pub fn margins(area: Rect, across: u16, down: u16, side: u16, reach: f32) -> (u16, u16, f32) {
-    let x = (area.width.saturating_sub(side + across + 1) / 2).min(reach.ceil() as u16 + 1).max(3);
-    let y = (area.height.saturating_sub(down + 1) / 2).min((reach / 2.0).ceil() as u16 + 1).max(1);
-    (x, y, reach.min(x as f32 + 0.2).min(y as f32 * 2.0 - 0.2).max(1.0))
+    let x = (area.width.saturating_sub(side + across + 1) / 2)
+        .min(reach.ceil() as u16 + 1)
+        .max(3);
+    let y = (area.height.saturating_sub(down + 1) / 2)
+        .min((reach / 2.0).ceil() as u16 + 1)
+        .max(1);
+    (
+        x,
+        y,
+        reach.min(x as f32 + 0.2).min(y as f32 * 2.0 - 0.2).max(1.0),
+    )
 }
 
 /// The cells a piece of `r` pixels about the cell (`x`, `y`) covers, for
 /// clicks.
 pub fn around(x: u16, y: u16, r: f32) -> Rect {
     let (w, h) = ((r as u16).max(1), (r / 2.0) as u16);
-    Rect::new(x.saturating_sub(w), y.saturating_sub(h), 2 * w + 1, 2 * h + 1)
+    Rect::new(
+        x.saturating_sub(w),
+        y.saturating_sub(h),
+        2 * w + 1,
+        2 * h + 1,
+    )
 }
 
 /// Writes `text` from (`x`, `y`) over what is painted there, keeping its
@@ -657,13 +869,19 @@ pub fn ink(buf: &mut Buffer, x: u16, y: u16, text: &str, colour: Color, bold: bo
         if ch == ' ' {
             continue;
         }
-        let Some(cell) = buf.cell_mut((x + i as u16, y)) else { continue };
+        let Some(cell) = buf.cell_mut((x + i as u16, y)) else {
+            continue;
+        };
         if cell.symbol() == "▀" {
             let both = rgb(mix(c(cell.fg), c(cell.bg), 0.5));
             cell.set_bg(both);
         }
         cell.set_char(ch).set_fg(colour);
-        cell.modifier = if bold { Modifier::BOLD } else { Modifier::empty() };
+        cell.modifier = if bold {
+            Modifier::BOLD
+        } else {
+            Modifier::empty()
+        };
     }
 }
 
@@ -687,7 +905,12 @@ pub fn pips(buf: &mut Buffer, r: Rect, n: u8, colour: Color) {
 mod tests {
     use super::*;
 
-    const AREA: Rect = Rect { x: 0, y: 0, width: 20, height: 10 };
+    const AREA: Rect = Rect {
+        x: 0,
+        y: 0,
+        width: 20,
+        height: 10,
+    };
 
     fn screen(pix: &Pix) -> Buffer {
         let mut buf = Buffer::empty(AREA);
@@ -709,7 +932,12 @@ mod tests {
                 pix.aim(mid(10, 5), 2.0);
                 let buf = screen(&pix);
                 let white = |c: Color| bright(c) > 740.0;
-                assert!(buf.content.iter().any(|cell| white(cell.fg) || white(cell.bg)), "{material:?}");
+                assert!(
+                    buf.content
+                        .iter()
+                        .any(|cell| white(cell.fg) || white(cell.bg)),
+                    "{material:?}"
+                );
             }
         }
     }
@@ -717,7 +945,11 @@ mod tests {
     #[test]
     fn nothing_painted_leaves_the_screen() {
         let buf = screen(&Pix::new(AREA));
-        assert!(buf.content.iter().all(|cell| cell.symbol() == " " && cell.bg == BG));
+        assert!(
+            buf.content
+                .iter()
+                .all(|cell| cell.symbol() == " " && cell.bg == BG)
+        );
     }
 
     #[test]
@@ -750,10 +982,25 @@ mod tests {
 
     #[test]
     fn every_shape_covers_its_middle_and_not_its_corners() {
-        let shapes = [Shape::Stone, Shape::Disc, Shape::Ball, Shape::Cone, Shape::Spool, Shape::Fox, Shape::Block];
+        let shapes = [
+            Shape::Stone,
+            Shape::Disc,
+            Shape::Ball,
+            Shape::Cone,
+            Shape::Spool,
+            Shape::Fox,
+            Shape::Block,
+        ];
         for shape in shapes {
             let mut pix = Pix::new(AREA);
-            pix.piece(shape, (10.0, 10.0), 4.0, Color::Rgb(240, 230, 210), 0.0, 1.0);
+            pix.piece(
+                shape,
+                (10.0, 10.0),
+                4.0,
+                Color::Rgb(240, 230, 210),
+                0.0,
+                1.0,
+            );
             let at = |x: i32, y: i32| pix.px[pix.index(x, y).unwrap()];
             assert!(at(10, 10).unwrap()[0] > 120.0, "{shape:?} has no middle");
             assert_eq!(at(1, 1), None, "{shape:?} spills over");
@@ -767,7 +1014,10 @@ mod tests {
                 let mut pix = Pix::new(AREA);
                 pix.surface(AREA, Material::Stone, Color::Rgb(120, 110, 90));
                 pix.piece(shape, (10.0, 10.0), 1.5, colour, 0.0, 1.0);
-                pix.px[pix.index(10, 10).unwrap()].unwrap().iter().sum::<f32>()
+                pix.px[pix.index(10, 10).unwrap()]
+                    .unwrap()
+                    .iter()
+                    .sum::<f32>()
             };
             assert!(middle(Color::Rgb(245, 240, 230)) > middle(Color::Rgb(24, 20, 18)) + 350.0);
         }
@@ -778,16 +1028,34 @@ mod tests {
         let mut pix = Pix::new(AREA);
         pix.surface(AREA, Material::Glaze, Color::Rgb(100, 100, 100));
         let before = pix.px.clone();
-        pix.piece(Shape::Stone, (10.0, 10.0), 3.0, Color::Rgb(255, 255, 255), 0.0, 0.0);
+        pix.piece(
+            Shape::Stone,
+            (10.0, 10.0),
+            3.0,
+            Color::Rgb(255, 255, 255),
+            0.0,
+            0.0,
+        );
         assert_eq!(before, pix.px);
     }
 
     #[test]
     fn shapes_off_the_sheet_are_cut_off() {
         let mut pix = Pix::new(AREA);
-        pix.piece(Shape::Stone, (-1.0, -1.0), 4.0, Color::Rgb(255, 255, 255), 2.0, 1.0);
+        pix.piece(
+            Shape::Stone,
+            (-1.0, -1.0),
+            4.0,
+            Color::Rgb(255, 255, 255),
+            2.0,
+            1.0,
+        );
         pix.groove((15.0, 15.0), (60.0, 60.0), 1.0, Color::Rgb(255, 255, 255));
-        pix.board(Rect::new(15, 5, 40, 40), Material::Sand, Color::Rgb(255, 255, 255));
+        pix.board(
+            Rect::new(15, 5, 40, 40),
+            Material::Sand,
+            Color::Rgb(255, 255, 255),
+        );
         screen(&pix);
     }
 
@@ -799,7 +1067,10 @@ mod tests {
         assert_eq!(buf[(5, 0)].symbol(), "▀");
         ink(&mut buf, 5, 0, "a b", Color::Rgb(255, 0, 0), true);
         assert_eq!(buf[(5, 0)].symbol(), "a");
-        assert!(bright(buf[(5, 0)].bg) > bright(BG) + 100.0, "between the two halves");
+        assert!(
+            bright(buf[(5, 0)].bg) > bright(BG) + 100.0,
+            "between the two halves"
+        );
         assert_eq!(buf[(6, 0)].symbol(), "▀", "a space leaves the picture");
     }
 
@@ -811,7 +1082,13 @@ mod tests {
             pix.die(r, Color::Rgb(240, 232, 212));
             let mut buf = screen(&pix);
             pips(&mut buf, r, n, BG);
-            assert_eq!(buf.content.iter().filter(|cell| cell.symbol() == "●").count(), n as usize);
+            assert_eq!(
+                buf.content
+                    .iter()
+                    .filter(|cell| cell.symbol() == "●")
+                    .count(),
+                n as usize
+            );
         }
     }
 }

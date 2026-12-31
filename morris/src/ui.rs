@@ -52,7 +52,9 @@ pub fn draw_game(buf: &mut Buffer, area: Rect, game: &Game, hits: &mut Hits) {
     let (sx, sy) = spacing(board, area);
     let panel_w = 34u16;
     // A man's size: a little over two thirds of the room between points.
-    let (mx, my, reach) = margins(area, gaps * sx, gaps * sy, panel_w + 3, sy as f32 * 0.72);
+    // The knots in the margins keep the room they need (12 columns a side).
+    let knots = if ornament::roomy(area) && area.width >= gaps * sx + 7 + panel_w + 3 + 24 { 24 } else { 0 };
+    let (mx, my, reach) = margins(area, gaps * sx, gaps * sy, panel_w + 3 + knots, sy as f32 * 0.72);
     let bw = gaps * sx + 1 + 2 * mx;
     let bh = gaps * sy + 1 + 2 * my;
     let total = bw + 3 + panel_w;

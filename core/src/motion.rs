@@ -83,12 +83,23 @@ impl Motion {
             self.flights.clear();
             self.gone.clear();
         }
-        self.flights.retain(|f| now.saturating_duration_since(f.start) < f.time);
-        self.gone.retain(|(_, start)| now.saturating_duration_since(*start) < GO);
+        self.flights
+            .retain(|f| now.saturating_duration_since(f.start) < f.time);
+        self.gone
+            .retain(|(_, start)| now.saturating_duration_since(*start) < GO);
 
         let same = |a: &Token, b: &Token| a.place == b.place && a.kind == b.kind;
-        let mut left: Vec<Token> = self.known.iter().filter(|k| !tokens.iter().any(|t| same(k, t))).copied().collect();
-        let come: Vec<Token> = tokens.iter().filter(|t| !self.known.iter().any(|k| same(k, t))).copied().collect();
+        let mut left: Vec<Token> = self
+            .known
+            .iter()
+            .filter(|k| !tokens.iter().any(|t| same(k, t)))
+            .copied()
+            .collect();
+        let come: Vec<Token> = tokens
+            .iter()
+            .filter(|t| !self.known.iter().any(|k| same(k, t)))
+            .copied()
+            .collect();
         if self.layout != Some(layout) || come.len() > MANY {
             self.layout = Some(layout);
             self.flights.clear();
@@ -97,31 +108,49 @@ impl Motion {
             for token in come {
                 // The nearest piece of its kind that has gone is the one
                 // that came here, from where it was last drawn.
-                let near = |t: &Token| (t.at.0 - token.at.0).powi(2) + (t.at.1 - token.at.1).powi(2);
+                let near =
+                    |t: &Token| (t.at.0 - token.at.0).powi(2) + (t.at.1 - token.at.1).powi(2);
                 let source = (0..left.len())
                     .filter(|&i| left[i].kind == token.kind)
                     .min_by(|&a, &b| near(&left[a]).total_cmp(&near(&left[b])));
                 let (from, time) = match source {
                     Some(i) => {
                         let old = left.remove(i);
-                        let from = self.flights.iter().find(|f| same(&f.token, &old)).map_or(old.at, |f| place(f, now).at);
-                        let far = ((from.0 - token.at.0).powi(2) + (from.1 - token.at.1).powi(2)).sqrt();
-                        (Some(from), Duration::from_millis(150 + (far * 4.0).min(170.0) as u64))
+                        let from = self
+                            .flights
+                            .iter()
+                            .find(|f| same(&f.token, &old))
+                            .map_or(old.at, |f| place(f, now).at);
+                        let far =
+                            ((from.0 - token.at.0).powi(2) + (from.1 - token.at.1).powi(2)).sqrt();
+                        (
+                            Some(from),
+                            Duration::from_millis(150 + (far * 4.0).min(170.0) as u64),
+                        )
                     }
                     None => (None, COME),
                 };
                 self.flights.retain(|f| !same(&f.token, &token));
-                self.flights.push(Flight { token, from, start: now, time });
+                self.flights.push(Flight {
+                    token,
+                    from,
+                    start: now,
+                    time,
+                });
             }
             self.gone.extend(left.into_iter().map(|t| (t, now)));
-            self.flights.retain(|f| tokens.iter().any(|t| same(t, &f.token)));
+            self.flights
+                .retain(|f| tokens.iter().any(|t| same(t, &f.token)));
         }
         self.known = tokens.to_vec();
 
         let mut shown: Vec<Shown> = Vec::with_capacity(tokens.len() + self.gone.len());
         for (token, start) in &self.gone {
             let k = now.saturating_duration_since(*start).as_secs_f32() / GO.as_secs_f32();
-            shown.push(Shown { alpha: 1.0 - k, ..standing(*token) });
+            shown.push(Shown {
+                alpha: 1.0 - k,
+                ..standing(*token)
+            });
         }
         let moving = |t: &Token| self.flights.iter().any(|f| same(&f.token, t));
         shown.extend(tokens.iter().filter(|t| !moving(t)).map(|t| standing(*t)));
@@ -131,25 +160,47 @@ impl Motion {
 }
 
 fn standing(t: Token) -> Shown {
-    Shown { place: t.place, kind: t.kind, at: t.at, lift: 0.0, alpha: 1.0 }
+    Shown {
+        place: t.place,
+        kind: t.kind,
+        at: t.at,
+        lift: 0.0,
+        alpha: 1.0,
+    }
 }
 
 fn place(f: &Flight, now: Instant) -> Shown {
-    let k = (now.saturating_duration_since(f.start).as_secs_f32() / f.time.as_secs_f32()).clamp(0.0, 1.0);
+    let k = (now.saturating_duration_since(f.start).as_secs_f32() / f.time.as_secs_f32())
+        .clamp(0.0, 1.0);
     let ease = k * k * (3.0 - 2.0 * k);
     match f.from {
         Some(from) => {
-            let at = (from.0 + (f.token.at.0 - from.0) * ease, from.1 + (f.token.at.1 - from.1) * ease);
-            Shown { at, lift: 1.6 * (std::f32::consts::PI * k).sin(), ..standing(f.token) }
+            let at = (
+                from.0 + (f.token.at.0 - from.0) * ease,
+                from.1 + (f.token.at.1 - from.1) * ease,
+            );
+            Shown {
+                at,
+                lift: 1.6 * (std::f32::consts::PI * k).sin(),
+                ..standing(f.token)
+            }
         }
-        None => Shown { lift: 2.0 * (1.0 - ease), alpha: 0.25 + 0.75 * ease, ..standing(f.token) },
+        None => Shown {
+            lift: 2.0 * (1.0 - ease),
+            alpha: 0.25 + 0.75 * ease,
+            ..standing(f.token)
+        },
     }
 }
 
 /// A number for a board's place and size, for `Motion::frame`.
 pub fn layout(r: ratatui::layout::Rect, rules: &str) -> u64 {
-    let name = rules.bytes().fold(7u64, |h, b| h.wrapping_mul(131).wrapping_add(b as u64));
-    [r.x, r.y, r.width, r.height].iter().fold(name, |h, &v| h.wrapping_mul(65_599).wrapping_add(v as u64))
+    let name = rules
+        .bytes()
+        .fold(7u64, |h, b| h.wrapping_mul(131).wrapping_add(b as u64));
+    [r.x, r.y, r.width, r.height]
+        .iter()
+        .fold(name, |h, &v| h.wrapping_mul(65_599).wrapping_add(v as u64))
 }
 
 #[cfg(test)]
@@ -161,7 +212,11 @@ mod tests {
     static TURN: Mutex<()> = Mutex::new(());
 
     fn t(place: u32, kind: u32) -> Token {
-        Token { place, kind, at: (place as f32 * 10.0, 5.0) }
+        Token {
+            place,
+            kind,
+            at: (place as f32 * 10.0, 5.0),
+        }
     }
 
     fn after(start: Instant, ms: u64) -> Instant {
@@ -173,11 +228,17 @@ mod tests {
         let _turn = TURN.lock().unwrap();
         let (mut m, start) = (Motion::default(), Instant::now());
         let first = m.frame_at(1, &[t(1, 0), t(5, 1)], start);
-        assert!(first.iter().all(|s| s.lift == 0.0 && s.alpha == 1.0), "nothing moves in the first frame");
+        assert!(
+            first.iter().all(|s| s.lift == 0.0 && s.alpha == 1.0),
+            "nothing moves in the first frame"
+        );
         m.frame_at(1, &[t(3, 0), t(5, 1)], start);
         let half = m.frame_at(1, &[t(3, 0), t(5, 1)], after(start, 110));
         let mover = half.iter().find(|s| s.kind == 0).unwrap();
-        assert!(mover.at.0 > 10.0 && mover.at.0 < 30.0 && mover.lift > 0.0, "{mover:?}");
+        assert!(
+            mover.at.0 > 10.0 && mover.at.0 < 30.0 && mover.lift > 0.0,
+            "{mover:?}"
+        );
         assert_eq!(*half.last().unwrap(), *mover, "over the pieces that stand");
         let done = m.frame_at(1, &[t(3, 0), t(5, 1)], after(start, 1000));
         assert_eq!(done.len(), 2);
@@ -215,7 +276,11 @@ mod tests {
         let resized = m.frame_at(2, &[t(3, 0)], start);
         assert_eq!(resized, vec![standing(t(3, 0))]);
         let many: Vec<Token> = (10..20).map(|p| t(p, 0)).collect();
-        assert!(m.frame_at(2, &many, start).iter().all(|s| s.lift == 0.0 && s.alpha == 1.0));
+        assert!(
+            m.frame_at(2, &many, start)
+                .iter()
+                .all(|s| s.lift == 0.0 && s.alpha == 1.0)
+        );
     }
 
     #[test]
@@ -226,6 +291,9 @@ mod tests {
         m.frame_at(1, &[t(3, 0)], start);
         let before = m.frame_at(1, &[t(3, 0)], after(start, 100))[0];
         let turned = m.frame_at(1, &[t(4, 0)], after(start, 100))[0];
-        assert!((before.at.0 - turned.at.0).abs() < 0.01, "{before:?} {turned:?}");
+        assert!(
+            (before.at.0 - turned.at.0).abs() < 0.01,
+            "{before:?} {turned:?}"
+        );
     }
 }

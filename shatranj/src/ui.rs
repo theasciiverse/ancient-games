@@ -1,6 +1,6 @@
 //! Drawing: the board, a cloth of one colour ruled into squares as the
-//! old boards were, unchequered; the men as letters in red and black, the
-//! colours of the manuscripts; the cursor and the squares a man picked up
+//! old boards were, unchequered; the men as discs in red and black, the
+//! colours of the manuscripts, each with its letter; the cursor and the squares a man picked up
 //! can go to; a side panel with the moves; the menu and the help.
 
 use crate::app::{Game, Phase};
