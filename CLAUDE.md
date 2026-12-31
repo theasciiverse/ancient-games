@@ -23,7 +23,9 @@ for now"), Alquerque and Fanorona (`alquerque/`), Tabula (`tabula/`),
 Pachisi and chaupar (`pachisi/`), Shatranj (`shatranj/`), Patolli
 (`patolli/`).
 
-Version 0.6.0 (2026-10-26: the ornament and boards that grow with the
+Version 0.7.0 (2026-12-31, on branch `next`, not released): boards and
+pieces drawn as materials and short move animations in every game, see
+"Look and motion". Before it, version 0.6.0 (2026-10-26: the ornament and boards that grow with the
 terminal), tag v0.6.0. On the website mockup as fifteen titles
 in the collection `ancient-games`, previews from each game's `--demo` by
 `asciiverse/record-preview.sh` (seed 3, Mehen 4; one take each, David:
@@ -48,6 +50,21 @@ Mū tōrere, Morabaraba, Fanorona (living traditions: David's call).
 Boards grow with the terminal (2026-10-26, after David's look at 190x58):
 every game, the target 100x30 unchanged (each rulebook picture compared
 byte for byte).
+
+## Look and motion
+
+`core/src/look.rs`: the picture of a board in half-block pixels (`Pix`:
+materials, pieces, grooves, hollows, sticks, cowries, dice), put on the
+screen with `blit`; letters go on top with `ink`, the ornament last.
+x counts columns, y half rows. `core/src/motion.rs`: each game hands
+`hits.motion.frame` the pieces where they stand now and draws what comes
+back; the module finds out for itself what moved, was taken or came in, so
+rules, app and computer know nothing of it. A key or click finishes the
+move (`motion::skip`, called by `shell::run`); `--still` turns it off.
+Stills and rulebook pictures never show a move half done. Every game's
+`every_rule_set_draws_at_any_size` test plays all rule sets, by demo and by
+key, at eight sizes (`capture::exercise`). Catalog drafts for the hub:
+`asciiverse/catalog/`; news for players: `asciiverse/news/<tag>.md`.
 
 ## Roadmap
 
@@ -107,7 +124,7 @@ future game's chapter must have briefs**; build.sh fails without them
 
 Cargo workspace. `core/` (`ancient-core`) holds what the games share:
 the seedable RNG, players and strengths, drawing helpers and colours,
-`ornament`, and `shell` (command line, the menu, the help overlay, the
+`ornament`, `look`, `motion`, and `shell` (command line, the menu, the help overlay, the
 terminal loop behind the `Program` trait). Each game has `rules.rs`
 (tested, rule sets as data in `Rules`), `ai.rs`, `app.rs` (phases, the
 computer thinking), `ui.rs`, `examples.rs` (rulebook examples) and
@@ -115,7 +132,7 @@ computer thinking), `ui.rs`, `examples.rs` (rulebook examples) and
 computer's levels against each other; results in `NOTES.md`.
 
 Options in every game: `--seed N`, `--demo` (computer against computer,
-restarts), `--quit-after SECONDS`, `--plain`;
+restarts), `--quit-after SECONDS`, `--plain`, `--still`;
 `RUST_LOG=debug <binary> 2>game.log`
 
 ## Why build them
@@ -162,7 +179,7 @@ seen to have a computer opponent. Nothing in the catalog either.
 
 - [ ] Murray's and Masters' paths: need a square-by-square diagram first
       (the Masters page describes them only in words)
-- [ ] Move animation, sound, preview, release workflow, hub entry
+- [ ] Sound
 
 ## Open questions (David's to decide)
 

@@ -136,4 +136,19 @@ Seega, Kōnane, Fox & Geese, Shatranj, Alquerque), with pieces, pits and
 marks growing too; every rulebook picture at 100x30 is byte-identical.
 Round stones on large boards use `draw::disc` (edges in half blocks).
 
+## Materials and pieces (0.7.0, 2026-12-31)
+
+`core/src/look.rs` draws every board and piece in half-block pixels: wood,
+stone, lava, glaze, cloth and sand with a lit edge and a shadow. This is
+rendering, not ornament: it adds no pattern and no claim about an object,
+so the games left plain above (Seega, Mancala, Kōnane, Mū tōrere,
+Morabaraba, Fanorona) have it too, and nothing else. The ornament is
+unchanged: its functions, places and colors are those of 0.6.0, on cells
+that `look` leaves blank for it (`Pix::flat`, and the outer ring of
+`Pix::board`). `--plain` and O still turn off the ornament alone.
+
+One shape follows a source: Senet's cones and spools (Bell 1969, p. 26, as
+the Senet chapter already says). The fox's face, the king's cross and the
+seeds, shells and beans are our own simple drawings.
+
 **Next:** David to look at them in a terminal.

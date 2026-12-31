@@ -31,12 +31,19 @@ same keyboard; keys and mouse; F1 or ? for the rules, where each one comes
 from, and what is known of the game. Made for terminals of 100x30 and
 up, with true colour and UTF-8.
 
+The boards are drawn as what they were made of: wood, stone, shell and
+lapis, cloth, lava and sand, lit from the top left, with turned and rounded
+pieces that slide, lift and fade as they are played. The thrown sticks,
+cowries, beans and dice lie on the table as they fell.
+
 The full rules with their sources are in the rulebook (`rulebook/`, a
 PDF and HTML book); a game whose chapter is written shows it under F1
 and ships it as `RULES.txt` beside the program.
 
 Options: `--seed N`, `--demo` (the computer plays both sides),
 `--plain` (no braille ornament; O turns it on and off in play),
+`--still` (pieces jump to their squares instead of sliding; any key
+finishes a slide at once),
 `--quit-after SECONDS`. For a session log:
 `RUST_LOG=debug <binary> 2>game.log`.
 

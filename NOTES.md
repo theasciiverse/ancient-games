@@ -8,6 +8,20 @@ changing its rules or its computer player.
 
 ## Release history
 
+Version 0.7.0 (2026-12-31, branch `next`, not tagged): the look. Boards as
+materials, pieces with body, light and shadow, thrown things that look like
+themselves, and moves that slide, lift and fade (`look.rs`, `motion.rs`;
+CLAUDE.md, "Look and motion"). Rules and computer players untouched. Boards
+that used only part of 100x30 now fill it: Seega, Kōnane, Tabula, Mū
+tōrere, Morris, Fox & Geese. So the rulebook pictures of 0.6.0 no longer
+match: rebuilt with `rulebook/build.sh` (every screen comes out byte for
+byte the same on a second run; the worked examples and help texts did not
+change). Previews re-recorded with the same seeds and lengths; the hub's
+entries with new lines and thumbnail times wait as drafts in
+`asciiverse/catalog/`. Found on the way: 80x24 never showed the key line
+of Mehen or of the 11x11 Hnefatafl sets, and clips the panels of Tabula,
+Pachisi and Patolli; unchanged here.
+
 Version 0.6.0 (2026-10-26): the braille ornament after each game's real
 object (O and `--plain`) and boards that grow with the terminal; tag
 v0.6.0-av.1, GitHub release with the rulebook PDF only; previews of all
